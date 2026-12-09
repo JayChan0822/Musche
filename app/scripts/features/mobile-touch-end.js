@@ -1,7 +1,9 @@
 import { allocateNewSchedule } from '../utils/stable-schedule.js';
 import { scheduleIdentity } from '../utils/schedule-context.js';
 import { getScheduleStage, viewFromStage } from '../utils/workflow.js';
-import { formatClock } from '../utils/time.js';
+import { formatClock, parseTime } from '../utils/time.js';
+import { findMobileCalendarDrop } from '../utils/mobile-calendar-drop.js';
+import { bookingConflictMessage } from '../domain/booking-conflicts.js';
 
 export function registerMobileTouchEndFeature(context) {
   const { refs, state, data, utils = {}, actions = {} } = context;
@@ -82,7 +84,7 @@ export function registerMobileTouchEndFeature(context) {
     return formatClock(Math.floor(finalMins / 60), finalMins % 60);
   };
 
-  const getWeekDropCheck = () => {
+  const getTimedDropCheck = () => {
     let checkType = 'musician';
     let checkDuration = '';
     let excludeId = null;
@@ -140,18 +142,14 @@ export function registerMobileTouchEndFeature(context) {
     startTime: newTime,
   });
 
-  const dropInWeek = (dropColumn, touch, metaKey) => {
-    const dateStr = dropColumn.dataset.dateStr;
-    const timeGridContainer = dropColumn.querySelector('[data-week-grid]');
-
-    if (!timeGridContainer || !state.dragSourceTask) return;
-
-    const newTime = getWeekDropTime(touch, timeGridContainer, metaKey);
-    const check = getWeekDropCheck();
+  const dropAtTime = (dateStr, resolveStartTime) => {
+    if (!state.dragSourceTask) return;
+    const check = getTimedDropCheck();
     if (!check) return;
+    const newTime = resolveStartTime(check.checkDuration);
 
     if (checkOverlap(dateStr, newTime, check.checkDuration, check.excludeId, check.checkType, scheduleIdentity(state.dragSourceTask, state.dragSourceType, sidebarTab.value))) {
-      openAlertModal('时间冲突', '该时间段已有重叠的安排。');
+      openAlertModal('时间冲突', bookingConflictMessage);
       if (state.dragSourceEl) state.dragSourceEl.style.opacity = '';
       state.dragSourceEl = null;
       state.activeDropSlot = null;
@@ -174,7 +172,24 @@ export function registerMobileTouchEndFeature(context) {
     }
   };
 
-  const createMonthTask = (dateStr, defaultStart, item, checkType) => {
+  const dropInWeek = (column, touch, metaKey) => {
+    const grid = column.querySelector('[data-week-grid]');
+    if (grid) dropAtTime(column.dataset.dateStr, () => getWeekDropTime(touch, grid, metaKey));
+  };
+
+  const dropInMobileTimeline = ({ date, element }, touch) => {
+    const bounds = element.getBoundingClientRect();
+    if (!bounds.height) return;
+    dropAtTime(date, duration => {
+      const snapMinutes = 15;
+      const minutes = Math.round((touch.clientY - bounds.top) / bounds.height * 1440 / snapMinutes) * snapMinutes;
+      const lastStart = Math.max(0, Math.floor((1440 - parseTime(duration) / 60) / snapMinutes) * snapMinutes);
+      const start = Math.max(0, Math.min(minutes, lastStart));
+      return formatClock(Math.floor(start / 60), start % 60);
+    });
+  };
+
+  const createMonthTask = (dateStr, defaultStart, item) => {
     let mId = '';
     let pId = '';
     let iId = '';
@@ -214,13 +229,12 @@ export function registerMobileTouchEndFeature(context) {
     };
   };
 
-  const dropInMonth = (dropMonthCell) => {
+  const dropInMonth = (dateStr) => {
     const settings = getSettings();
-    const dateStr = dropMonthCell.dataset.date;
 
     if (state.dragSourceType === 'schedule') {
       if (state.dragSourceTask.date !== dateStr) {
-        if (checkOverlap(dateStr, state.dragSourceTask.startTime, state.dragSourceTask.estDuration, state.dragSourceTask.scheduleId, getCheckTypeForTask(state.dragSourceTask), state.dragSourceTask)) return openAlertModal('时间冲突', '人员或场地已有安排。');
+        if (checkOverlap(dateStr, state.dragSourceTask.startTime, state.dragSourceTask.estDuration, state.dragSourceTask.scheduleId, getCheckTypeForTask(state.dragSourceTask), state.dragSourceTask)) return openAlertModal('时间冲突', bookingConflictMessage);
         state.dragSourceTask.date = dateStr;
         pushHistory();
       }
@@ -238,9 +252,9 @@ export function registerMobileTouchEndFeature(context) {
       : (item.estDuration || '00:30');
 
     if (checkOverlap(dateStr, defaultStart, estDur, null, checkType, scheduleIdentity(item, state.dragSourceType, sidebarTab.value))) {
-      openAlertModal('冲突', '该日期已有安排，请切换到周视图查看详情。');
+      openAlertModal('时间冲突', bookingConflictMessage);
     } else {
-      appendSchedule({ ...createMonthTask(dateStr, defaultStart, item, checkType), templateId: state.dragSourceType === 'pool' ? item.id : undefined, ...scheduleIdentity(item, state.dragSourceType, sidebarTab.value) });
+      appendSchedule({ ...createMonthTask(dateStr, defaultStart, item), templateId: state.dragSourceType === 'pool' ? item.id : undefined, ...scheduleIdentity(item, state.dragSourceType, sidebarTab.value) });
       pushHistory();
     }
   };
@@ -254,28 +268,32 @@ export function registerMobileTouchEndFeature(context) {
   };
 
   const handleTouchEnd = (event) => {
+    const canceled = event.type === 'touchcancel';
     if (state.longPressTimeout) {
       clearTimer('longPressTimeout');
-      handleTapEnd(event);
+      if (!canceled) handleTapEnd(event);
     }
 
     stopAutoScroll();
     clearTimer('monthSwitchTimer');
 
     if (state.dragElClone) {
+      event.stopPropagation?.();
+      if (event.cancelable) event.preventDefault();
       getDocumentBody().removeChild(state.dragElClone);
       state.dragElClone = null;
-      if (state.activeDropSlot) state.activeDropSlot.classList.remove('drag-over');
+      state.activeDropSlot?.classList.remove('drag-over');
 
-      const touch = event.changedTouches[0];
-      const targetEl = elementFromPoint(touch.clientX, touch.clientY);
-      const dropColumn = targetEl ? targetEl.closest('[data-date-str]') : null;
-      const dropMonthCell = targetEl ? targetEl.closest('[data-date]') : null;
-
-      if (dropColumn) {
-        dropInWeek(dropColumn, touch, event.metaKey);
-      } else if (dropMonthCell && state.dragSourceTask) {
-        dropInMonth(dropMonthCell);
+      const touch = event.changedTouches?.[0];
+      if (!canceled && touch && state.dragSourceTask) {
+        const targetEl = elementFromPoint(touch.clientX, touch.clientY);
+        const calendarDrop = findMobileCalendarDrop(targetEl);
+        const column = targetEl?.closest('[data-date-str]');
+        const monthCell = targetEl?.closest('[data-date]');
+        if (calendarDrop?.type === 'timeline') dropInMobileTimeline(calendarDrop, touch);
+        else if (calendarDrop) dropInMonth(calendarDrop.date);
+        else if (column) dropInWeek(column, touch, event.metaKey);
+        else if (monthCell) dropInMonth(monthCell.dataset.date);
       }
     }
 

@@ -69,8 +69,7 @@ import { createAppDependencies } from './services/app-dependencies.js';
         createRootTrackListModalShellState,
         createRootExportModalShellState,
         createRootExportCreditModalsShellState,
-        createRootMidiCsvImportModalsShellState,
-        createRootCsvImportModalShellState,
+        createRootMidiModalsShellState,
         createRootCreditModalShellState,
         createRootProjectInfoModalShellState,
         createRootRecInfoModalShellState,
@@ -109,7 +108,6 @@ import { createAppDependencies } from './services/app-dependencies.js';
             let universalModalFeature;
             let quickAddFeature;
             let historyFeature;
-            let scheduleDeletionFeature;
             let sessionFeature;
             let ratioFeature;
             let nameLookupFeature;
@@ -150,7 +148,6 @@ import { createAppDependencies } from './services/app-dependencies.js';
             assembly.features.splitView = splitViewFeature;
             const {
                 importDataFeatureRef,
-                groupedCsvData,
                 availableInstrumentGroups,
                 midiGroupData,
                 currentMidiDisplayList,
@@ -158,7 +155,7 @@ import { createAppDependencies } from './services/app-dependencies.js';
                 midiGroupExpanded,
             } = createRootImportDataState();
             assembly.refs.availableInstrumentGroups = availableInstrumentGroups;
-            Object.assign(assembly.helpers, { groupedCsvData, midiGroupData, currentMidiDisplayList, filteredImportOptions, midiGroupExpanded });
+            Object.assign(assembly.helpers, { midiGroupData, currentMidiDisplayList, filteredImportOptions, midiGroupExpanded });
             let importDataFeature;
 
             const {
@@ -492,16 +489,10 @@ import { createAppDependencies } from './services/app-dependencies.js';
 
             const moveTask = (...args) => scheduleFeature.moveTask(...args);
 
-            const scheduleDeletionFeatureProxy = wireScheduleDeletionFeature(assembly, {
-                onLoaded: (feature) => {
-                    scheduleDeletionFeature = feature;
-                },
-            });
-            const isResourceCompleted = scheduleDeletionFeatureProxy.method('isResourceCompleted');
+            const scheduleDeletionFeatureProxy = wireScheduleDeletionFeature(assembly);
             const deleteCurrentSchedule = scheduleDeletionFeatureProxy.method('deleteCurrentSchedule');
-            const clearPoolRecord = scheduleDeletionFeatureProxy.method('clearPoolRecord');
-            const clearAggregateRecords = scheduleDeletionFeatureProxy.method('clearAggregateRecords');
-            Object.assign(assembly.helpers, { deleteCurrentSchedule });
+            const removeBooking = scheduleDeletionFeatureProxy.method('removeBooking');
+            Object.assign(assembly.helpers, { deleteCurrentSchedule, removeBooking });
 
             const globalKeyboardFeature = wireGlobalKeyboardFeature(assembly);
             assembly.features.globalKeyboard = globalKeyboardFeature;
@@ -510,8 +501,7 @@ import { createAppDependencies } from './services/app-dependencies.js';
             const handleTaskDblClick = (...args) => scheduleInteractionsFeature.handleTaskDblClick(...args);
             Object.assign(assembly.helpers, { handleTaskDblClick });
 
-            const checkOverlap = (date, startTime, durationStr, excludeId, checkType, resource) =>
-                scheduleFeature.checkOverlap(date, startTime, durationStr, excludeId, checkType, resource);
+            const checkOverlap = (...args) => scheduleFeature.checkOverlap(...args);
 
             const moveDivider = (dividerIndex, direction, shouldSaveHistory = true) =>
                 scheduleFeature.moveDivider(dividerIndex, direction, shouldSaveHistory);
@@ -541,10 +531,8 @@ import { createAppDependencies } from './services/app-dependencies.js';
             const setTrackNow = withTrackListFeature('setTrackNow');
             const saveTrackRecord = withTrackListFeature('saveTrackRecord');
             const clearTrackTime = withTrackListFeature('clearTrackTime');
-            const workAttempts = withTrackListFeature('workAttempts', []);
-            const startNewWorkAttempt = withTrackListFeature('startNewWorkAttempt');
-            const selectWorkAttempt = withTrackListFeature('selectWorkAttempt');
             const saveWorkAttempt = withTrackListFeature('saveWorkAttempt');
+            const updateTrackTime = withTrackListFeature('updateTrackTime');
             const getOrchSize = withTrackListFeature('getOrchSize', 0);
             const isOrchestraGroup = withTrackListFeature('isOrchestraGroup', false);
             const isPercussionGroup = withTrackListFeature('isPercussionGroup', false);
@@ -563,19 +551,23 @@ import { createAppDependencies } from './services/app-dependencies.js';
                 autoResizeScheduleByRecords, saveScheduleActualTime, saveTrackActual,
                 autoDistributeSections, startDividerDrag, calcTrackDiff, setTrackBreak, deleteTrackFromList,
                 setTrackNow, clearTrackTime, isPercussionGroup, isStringGroup,
-                workAttempts, startNewWorkAttempt, selectWorkAttempt, saveWorkAttempt,
+                saveWorkAttempt, updateTrackTime,
                 sortTrackList, startTrackDrag,
                 cancelPendingTrackSave,
             });
 
+            const getDisplayedScheduleDuration = task => scheduleFeature.getDisplayedScheduleDuration(task);
             const getTaskStyle = t => scheduleFeature.getTaskStyle(t);
+            const getScheduleColor = task => scheduleFeature.getScheduleColor(task);
 
             const getBlockTitle = (task) => scheduleFeature.getBlockTitle(task);
 
             const isTaskGhost = (task) => scheduleFeature.isTaskGhost(task);
 
             const hasRecordingInfo = (task) => scheduleFeature.hasRecordingInfo(task);
-            Object.assign(assembly.helpers, { getOverlapCount, getTaskStyle, getBlockTitle, isTaskGhost, hasRecordingInfo });
+            const hasScheduleSplit = (task) => scheduleFeature.hasScheduleSplit(task);
+            Object.assign(assembly.helpers, { getOverlapCount, getTaskStyle, getDisplayedScheduleDuration, getScheduleColor, getBlockTitle, isTaskGhost, hasRecordingInfo,
+                hasScheduleSplit });
 
             const toggleSidebar = sidebarFeature.toggleSidebar;
             const onSidebarTouchStart = sidebarFeature.onSidebarTouchStart;
@@ -668,37 +660,20 @@ import { createAppDependencies } from './services/app-dependencies.js';
                     importDataFeatureRef.value = feature;
                 },
             });
-            const calculateRowStatusText = importDataFeatureProxy.method('calculateRowStatusText');
-            const refreshCsvStatus = importDataFeatureProxy.method('refreshCsvStatus');
-            const toggleCsvSelection = importDataFeatureProxy.method('toggleCsvSelection');
-            const confirmCsvImport = importDataFeatureProxy.method('confirmCsvImport');
-            const addDataToPrepared = importDataFeatureProxy.method('addDataToPrepared');
             const triggerMidiImportForProject = importDataFeatureProxy.method('triggerMidiImportForProject');
             const triggerMidiImport = importDataFeatureProxy.method('triggerMidiImport');
             const handleMidiFile = importDataFeatureProxy.method('handleMidiFile');
             const processMidiFile = importDataFeatureProxy.method('processMidiFile');
-            const isGroupSelected = importDataFeatureProxy.method('isGroupSelected');
-            const toggleGroupSelection = importDataFeatureProxy.method('toggleGroupSelection');
-            const toggleAllRows = importDataFeatureProxy.method('toggleAllRows');
             const findGroupFromLibrary = importDataFeatureProxy.method('findGroupFromLibrary');
             const onImportInstChange = importDataFeatureProxy.method('onImportInstChange');
             const getSmartName = (row) => importDataFeature?.getSmartName(row) ?? '';
             const confirmMidiImport = importDataFeatureProxy.method('confirmMidiImport');
-            const triggerCSV = importDataFeatureProxy.method('triggerCSV');
-            const parseCSVLine = importDataFeatureProxy.method('parseCSVLine');
-            const parseCSVRobust = importDataFeatureProxy.method('parseCSVRobust');
-            const handleCSVImport = importDataFeatureProxy.method('handleCSVImport');
-            const refreshCsvPreview = importDataFeatureProxy.method('refreshCsvPreview');
             Object.assign(assembly.helpers, {
-                refreshCsvStatus, confirmCsvImport, triggerMidiImportForProject, handleMidiFile,
-                isGroupSelected, toggleGroupSelection, toggleAllRows, getSmartName,
-                confirmMidiImport, triggerCSV, handleCSVImport,
+                triggerMidiImportForProject, handleMidiFile, getSmartName, confirmMidiImport,
             });
 
             authFeature = wireAuthFeature(assembly);
             assembly.features.auth = authFeature;
-            const toggleProjectCollapse = importDataFeatureProxy.method('toggleProjectCollapse');
-            const toggleAllProjectCollapse = importDataFeatureProxy.method('toggleAllProjectCollapse');
             const toggleMidiGroupExpand = importDataFeatureProxy.method('toggleMidiGroupExpand');
             const findGroupSmart = importDataFeatureProxy.method('findGroupSmart');
             const openImportMenu = importDataFeatureProxy.method('openImportMenu');
@@ -707,7 +682,7 @@ import { createAppDependencies } from './services/app-dependencies.js';
             const selectImportNewInst = importDataFeatureProxy.method('selectImportNewInst');
             const selectImportGroup = importDataFeatureProxy.method('selectImportGroup');
             Object.assign(assembly.helpers, {
-                toggleProjectCollapse, toggleMidiGroupExpand, openImportMenu,
+                toggleMidiGroupExpand, openImportMenu,
                 selectImportInst, selectImportNewInst, selectImportGroup,
             });
             const midiManagerFeatureProxy = wireMidiManagerFeature(assembly, {
@@ -737,7 +712,7 @@ import { createAppDependencies } from './services/app-dependencies.js';
             });
             userAvatar = authFeature.userAvatar;
             userDisplayName = authFeature.userDisplayName;
-            Object.assign(assembly.helpers, { userAvatar, userDisplayName });
+            Object.assign(assembly.helpers, { userAvatar, userDisplayName, cloudUpdateNotice: authFeature.cloudUpdateNotice });
 
             let currentSidebarList;
             searchFeature = wireSearchFeature(assembly);
@@ -762,12 +737,13 @@ import { createAppDependencies } from './services/app-dependencies.js';
                 instrumentStats,
                 activeTaskCount,
                 expandedStatsIds,
+                sidebarFilters,
                 toggleSort,
                 getSortIcon,
                 jumpToStatSchedule,
                 handleStatCardClick,
             } = sidebarStatsFeature;
-            Object.assign(assembly.refs, { musicianStats, projectStats, instrumentStats, expandedStatsIds });
+            Object.assign(assembly.refs, { musicianStats, projectStats, instrumentStats, expandedStatsIds, sidebarFilters });
             currentSidebarList = sidebarStatsFeature.currentSidebarList;
             assembly.refs.currentSidebarList = sidebarStatsFeature.currentSidebarList;
             Object.assign(assembly.helpers, { activeTaskCount, toggleSort, getSortIcon, jumpToStatSchedule, handleStatCardClick });
@@ -857,13 +833,9 @@ import { createAppDependencies } from './services/app-dependencies.js';
                 syncFamilyOrchestration,
                 syncScheduledDurationsFromFamily,
                 checkOverlap,
-                isResourceCompleted,
-                clearPoolRecord,
-                clearAggregateRecords,
                 autoSortTrackList,
                 getTrackListFeature,
                 closeImportMenu,
-                toggleAllProjectCollapse,
                 checkCanDeleteSplit: (...args) => checkCanDeleteSplit(...args),
                 restoreSplitTime: (...args) => restoreSplitTime(...args),
                 handleGlobalKey,
@@ -876,8 +848,8 @@ import { createAppDependencies } from './services/app-dependencies.js';
                 assembly,
                 factories: {
                     createRootAccountModalsShellState, createRootAuthModalShellState, createRootColorPickerModalShellState, createRootConfirmModalShellState, createRootCreditModalShellState, createRootCropModalShellState,
-                    createRootCsvImportModalShellState, createRootDurationPickerModalShellState, createRootEditModalShellState, createRootExportCreditModalsShellState, createRootExportModalShellState, createRootHeaderShellState,
-                    createRootImportModalShellState, createRootInputModalShellState, createRootMainContentShellState, createRootMetadataInfoModalsShellState, createRootMidiCsvImportModalsShellState, createRootMidiImportModalShellState,
+                    createRootDurationPickerModalShellState, createRootEditModalShellState, createRootExportCreditModalsShellState, createRootExportModalShellState, createRootHeaderShellState,
+                    createRootImportModalShellState, createRootInputModalShellState, createRootMainContentShellState, createRootMetadataInfoModalsShellState, createRootMidiModalsShellState, createRootMidiImportModalShellState,
                     createRootMidiManagerModalShellState, createRootMobileControlsShellState, createRootMobileTaskInputShellState, createRootPickerModalsShellState, createRootProjectInfoModalShellState, createRootQuickAddModalShellState,
                     createRootRecInfoModalShellState, createRootSettingsModalShellState, createRootShellState, createRootSidebarShellState, createRootSplitModalShellState, createRootStandaloneOverlaysShellState,
                     createRootTaskActionModalsShellState, createRootTrackListModalShellState, createRootUniversalModalsShellState, createRootUtilityModalsShellState,

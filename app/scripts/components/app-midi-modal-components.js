@@ -1,11 +1,9 @@
 import {
   AppMidiManagerModal,
   AppMidiImportModal,
-  AppCsvImportModal,
 } from './app-root-async-modals.js';
 
-export const appMidiCsvImportModalComponents = {
+export const appMidiModalComponents = {
   AppMidiManagerModal,
   AppMidiImportModal,
-  AppCsvImportModal,
 };

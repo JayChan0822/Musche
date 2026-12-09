@@ -35,7 +35,8 @@ final class AppModel {
 
     /// 云端数据真正回来之前一律不自动保存：
     /// 启动时 model 里装的是演示数据，抢先推上去会把真实数据覆盖掉。
-    private var hasLoadedFromCloud = false
+    private(set) var hasLoadedFromCloud = false
+    private(set) var workspaceReadError: String?
     private var autoSaveTask: Task<Void, Never>?
 
     init() {
@@ -54,20 +55,25 @@ final class AppModel {
 
     func signIn(email: String, password: String) async throws {
         guard let supabase else { throw NSError(domain: "Musche", code: 1, userInfo: [NSLocalizedDescriptionKey: "未配置 Supabase 凭据"]) }
+        workspaceReadError = nil
         try await supabase.signIn(email: email, password: password)
-        try? await syncFromCloud()
+        _ = try? await syncFromCloud()
     }
 
-    func signUp(email: String, password: String) async throws {
+    func signUp(email: String, password: String) async throws -> Bool {
         guard let supabase else { throw NSError(domain: "Musche", code: 1, userInfo: [NSLocalizedDescriptionKey: "未配置 Supabase 凭据"]) }
-        try await supabase.signUp(email: email, password: password)
-        try? await syncFromCloud()
+        workspaceReadError = nil
+        guard try await supabase.signUp(email: email, password: password) else { return false }
+        _ = try? await syncFromCloud()
+        return true
     }
 
     func signOut() async throws {
         autoSaveTask?.cancel()
-        hasLoadedFromCloud = false
         try await supabase?.signOut()
+        hasLoadedFromCloud = false
+        workspaceReadError = nil
+        history = History()
         pool = []
         tasks = []
         settings = Settings.defaults()
@@ -77,31 +83,41 @@ final class AppModel {
     func restoreSession() async {
         guard let supabase else { return }
         let ok = await supabase.restoreSession()
-        if ok { try? await syncFromCloud() }
+        if ok { _ = try? await syncFromCloud() }
     }
 
     /// 从云端读取 user_data 并应用；无数据/未登录返回 false。
     @discardableResult
     func syncFromCloud() async throws -> Bool {
-        guard let supabase, supabase.isSignedIn else { return false }
-        // 注意：只有请求真的走通（拿到数据、或确认云端还没有数据）才放行自动保存。
-        // 抛错时不放行，否则一次网络故障就可能让本地演示数据覆盖云端。
-        guard let data = try await supabase.loadUserData() else {
-            hasLoadedFromCloud = true
-            return false
+        guard let supabase, let accountId = supabase.userId else { return false }
+        workspaceReadError = nil
+        let data: UserData?
+        do {
+            data = try await supabase.loadUserData()
+        } catch {
+            if supabase.userId == accountId && !hasLoadedFromCloud {
+                workspaceReadError = error.localizedDescription
+            }
+            throw error
         }
-        pool = data.pool
+        guard supabase.userId == accountId else { return false }
+
+        autoSaveTask?.cancel()
+        hasLoadedFromCloud = false
+        pool = data?.pool ?? []
         // 线上老数据里混着 "2025/12/4" 这种写法，不统一的话这些块在日历上永远找不到格子
-        tasks = data.tasks.map { task in
+        tasks = (data?.tasks ?? []).map { task in
             var normalized = task
             normalized.date = CalendarMath.normalizeYMD(task.date)
             return normalized
         }
-        settings = data.settings
-        dataVersion = data.version
+        settings = data?.settings ?? Settings.defaults()
+        dataVersion = data?.version ?? 0
         restoreSessionSelection()
+        history = History()
+        _ = history.push(snapshot())
         hasLoadedFromCloud = true
-        return true
+        return data != nil
     }
 
     // MARK: - 日程（Session）
@@ -302,6 +318,9 @@ final class AppModel {
     func pushToCloud() async throws -> Sync.SaveResult {
         guard let supabase, supabase.isSignedIn else {
             throw NSError(domain: "Musche", code: 1, userInfo: [NSLocalizedDescriptionKey: "未登录"])
+        }
+        guard hasLoadedFromCloud else {
+            throw NSError(domain: "Musche", code: 2, userInfo: [NSLocalizedDescriptionKey: "请先确认云端工作区。"])
         }
         let data = UserData(pool: pool, tasks: tasks, settings: settings, version: dataVersion)
         let result = try await supabase.saveUserData(data)

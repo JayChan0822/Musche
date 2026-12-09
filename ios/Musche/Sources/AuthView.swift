@@ -7,6 +7,7 @@ struct AuthView: View {
     @State private var email = ""
     @State private var password = ""
     @State private var message = ""
+    @State private var confirmationRequired = false
     @State private var isLoading = false
 
     var body: some View {
@@ -22,7 +23,7 @@ struct AuthView: View {
                 if !message.isEmpty {
                     Text(message)
                         .font(.caption)
-                        .foregroundStyle(.red)
+                        .foregroundStyle(confirmationRequired ? Color.secondary : Color.red)
                 }
                 Section {
                     Button("登录") { Task { await signIn() } }
@@ -38,6 +39,8 @@ struct AuthView: View {
 
     private func signIn() async {
         isLoading = true
+        message = ""
+        confirmationRequired = false
         defer { isLoading = false }
         do {
             try await model.signIn(email: email, password: password)
@@ -48,9 +51,13 @@ struct AuthView: View {
 
     private func signUp() async {
         isLoading = true
+        message = ""
+        confirmationRequired = false
         defer { isLoading = false }
         do {
-            try await model.signUp(email: email, password: password)
+            let signedIn = try await model.signUp(email: email, password: password)
+            confirmationRequired = !signedIn
+            if confirmationRequired { message = "请在邮箱中确认注册后登录。" }
         } catch {
             message = "注册失败：\(error.localizedDescription)"
         }

@@ -1,5 +1,49 @@
 import { test, expect } from '@playwright/test';
 
+test('library group headers respond to presses without interfering with renaming', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.addInitScript(() => localStorage.setItem('musche_tour_seen', '1'));
+  await page.goto('/');
+  await expect(page.locator('#global-loader')).toBeHidden();
+  await page.locator('#library-toggle').click();
+  const panel = page.getByRole('dialog', { name: '资料库', exact: true });
+  await expect(panel).toHaveCSS('transform', 'none');
+  const header = panel.locator('.library-group-header').first();
+  const toggle = header.getByRole('button');
+  const input = header.getByRole('textbox', { name: '分组名称' });
+  const item = panel.getByRole('textbox', { name: '乐器名称', exact: true }).first();
+  const restingColor = await header.evaluate(element => getComputedStyle(element).backgroundColor);
+
+  await toggle.hover();
+  await page.mouse.down();
+  expect(await header.evaluate(element => new DOMMatrix(getComputedStyle(element).transform).a)).toBeCloseTo(.985, 3);
+  expect(await header.evaluate(element => getComputedStyle(element).backgroundColor)).not.toBe(restingColor);
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await page.mouse.up();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(item).toBeVisible();
+  await expect(header).toHaveCSS('transform', 'none');
+
+  await input.click();
+  await expect(input).toBeFocused();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(header).toHaveCSS('background-color', restingColor);
+
+  const feedbackDuration = await header.evaluate(element => {
+    element.lastElementChild.click();
+    return element.getAnimations()[0]?.effect.getTiming().duration;
+  });
+  expect(feedbackDuration).toBe(150);
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(item).toBeHidden();
+  await expect(header).toHaveCSS('transform', 'none');
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await toggle.press('Enter');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  expect(await header.evaluate(element => element.getAnimations().length)).toBe(0);
+});
+
 for (const viewport of [{ width: 1400, height: 900 }, { width: 320, height: 568 }, { width: 667, height: 375 }]) {
   test(`library controls fit at ${viewport.width}x${viewport.height}`, async ({ page }) => {
     await page.setViewportSize(viewport);

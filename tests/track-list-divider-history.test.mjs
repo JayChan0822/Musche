@@ -148,6 +148,7 @@ test('divider drag commits before revealing the real divider and removes the gho
 });
 
 test('moveDivider persists section changes in the active split view', () => {
+  const schedules = [{ scheduleId: 'left' }, { scheduleId: 'right' }];
   const item = {
     id: 'B',
     sectionIndex: 1,
@@ -159,9 +160,9 @@ test('moveDivider persists section changes in the active split view', () => {
   const feature = registerScheduleFeature({
     refs: {
       itemPool: ref([item]),
-      scheduledTasks: ref([]),
+      scheduledTasks: ref(schedules),
       currentSessionId: ref('S1'),
-      trackListData: ref({ items: [item], viewType: 'musician' }),
+      trackListData: ref({ items: [item], schedules, viewType: 'musician' }),
       showTrackList: ref(true),
       pxPerMin: ref(1),
       sidebarTab: ref('musician'),
@@ -189,13 +190,14 @@ test('moveDivider persists section changes in the active split view', () => {
 });
 
 test('history restore reopens the active Task List from the restored schedule object', () => {
-  const oldTask = { scheduleId: 'S1', musicianId: 'M1', date: '2026-07-15', startTime: '09:00' };
-  const currentTask = { scheduleId: 'S1', musicianId: 'M1', date: '2026-07-16', startTime: '14:00' };
+  const oldTask = { scheduleId: 'S1', sessionId: 'S1', musicianId: 'M1', date: '2026-07-15', startTime: '09:00' };
+  const currentTask = { scheduleId: 'S1', sessionId: 'S1', musicianId: 'M1', date: '2026-07-16', startTime: '14:00' };
+  const sameIdInAnotherSession = { ...oldTask, sessionId: 'S2', startTime: '20:00' };
   const refs = {
     itemPool: ref([{ id: 'CURRENT', musicianId: 'M1' }]),
     scheduledTasks: ref([currentTask]),
     history: ref([
-      JSON.stringify({ pool: [{ id: 'OLD', musicianId: 'M1' }], tasks: [oldTask], settings: {} }),
+      JSON.stringify({ pool: [{ id: 'OLD', musicianId: 'M1' }], tasks: [sameIdInAnotherSession, oldTask], settings: {} }),
       JSON.stringify({ pool: [{ id: 'CURRENT', musicianId: 'M1' }], tasks: [currentTask], settings: {} }),
     ]),
     historyIndex: ref(1),
@@ -224,7 +226,7 @@ test('history restore reopens the active Task List from the restored schedule ob
   feature.undo();
 
   assert.equal(reopened.length, 1);
-  assert.equal(reopened[0], refs.scheduledTasks.value[0], 'Task List must bind to the restored task, not a stale taskRef');
+  assert.equal(reopened[0], refs.scheduledTasks.value[1], 'Task List must bind to the restored task in the active session');
   assert.equal(reopened[0].startTime, '09:00');
 });
 
@@ -242,4 +244,41 @@ test('app startup records an initial history baseline', async () => {
   await feature.mountAppLifecycle();
 
   assert.equal(bootOptions.skipHistory, false, 'the first user action needs a pre-change snapshot to undo to');
+});
+
+test('cloud checks run on foreground, reconnect, and the visible interval, with lifecycle cleanup', async () => {
+  let refreshes = 0;
+  let tick;
+  const win = Object.assign(new EventTarget(), {
+    navigator: { onLine: true },
+    setInterval: (callback, delay) => { tick = callback; assert.ok(delay > 0); return 1; },
+    clearInterval: (id) => { assert.equal(id, 1); tick = undefined; },
+  });
+  const doc = Object.assign(new EventTarget(), { visibilityState: 'visible', getElementById: () => null });
+  const feature = registerAppLifecycleFeature({ actions: {
+    refreshCloudData: () => { refreshes++; },
+    getWindow: () => win,
+    getDocument: () => doc,
+  } });
+  await feature.mountAppLifecycle();
+  win.dispatchEvent(new Event('focus'));
+  win.dispatchEvent(new Event('pageshow'));
+  tick();
+  assert.equal(refreshes, 3);
+  doc.visibilityState = 'hidden';
+  tick();
+  doc.dispatchEvent(new Event('visibilitychange'));
+  doc.visibilityState = 'visible';
+  win.navigator.onLine = false;
+  doc.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(refreshes, 3);
+  win.navigator.onLine = true;
+  win.dispatchEvent(new Event('online'));
+  doc.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(refreshes, 5);
+  feature.unmountAppLifecycle();
+  win.dispatchEvent(new Event('focus'));
+  doc.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(refreshes, 5);
+  assert.equal(tick, undefined);
 });

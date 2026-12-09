@@ -9,7 +9,7 @@ export async function withLoadingDialog(title, description, operation) {
   const slow = ref(false);
   const app = createApp({
     setup: () => ({ title, description, slow }),
-    template: `<div class="modal-overlay z-[5400]" @keydown.stop @click.stop>
+    template: `<div class="modal-overlay modal-overlay--loading" @keydown.stop @click.stop>
       <section role="dialog" aria-modal="true" aria-label="正在加载" aria-busy="true" tabindex="-1" class="modal-window w-[360px] max-w-[90vw] !p-6">
         <div class="flex items-center gap-3 mb-4"><i class="fa-solid fa-circle-notch fa-spin text-blue-500" aria-hidden="true"></i><h2 class="font-semibold text-base">{{ title }}</h2></div>
         <p role="status" aria-live="polite" class="text-sm text-gray-500 dark:text-gray-400 mb-5">{{ slow ? '等待时间较长，仍在处理中…' : description }}</p>

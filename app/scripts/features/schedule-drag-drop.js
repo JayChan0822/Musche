@@ -1,7 +1,9 @@
-import { reassignPoolTask, reassignmentSchedules } from '../utils/pool-reassignment.js';
-import { allocateNewSchedule, unlinkSchedule } from '../utils/stable-schedule.js';
-import { scheduleIdentity } from '../utils/schedule-context.js';
-import { getScheduleStage, viewFromStage } from '../utils/workflow.js';
+import { hasConflictingTaskAssignment, reassignPoolTask, reassignmentSchedules } from '../utils/pool-reassignment.js';
+import { commitWorkspaceChange } from '../domain/workspace-command.js';
+import { bookingConflictMessage } from '../domain/booking-conflicts.js';
+import { allocateNewSchedule } from '../utils/stable-schedule.js';
+import { isSameScheduledBlock, scheduleIdentity, scheduleSessionId } from '../utils/schedule-context.js';
+import { getAssigneeId, getScheduleStage, ownerKeyForStage, stageFromView, UNASSIGNED_ID, viewFromStage } from '../utils/workflow.js';
 import { formatClock } from '../utils/time.js';
 import { createDragEdgePaging, dragEdgePressure, dragScrollDistance } from '../utils/calendar-drag-edges.js';
 
@@ -18,16 +20,17 @@ export function registerScheduleDragDropFeature(context) {
     checkOverlap = () => false,
     openAlertModal = () => {},
     pushHistory = () => {},
-    isResourceCompleted = () => false,
-    clearPoolRecord = () => {},
-    clearAggregateRecords = null,
+    removeBooking = () => false,
+    refreshTrackList,
     chooseSchedule = async schedules => (await import('../components/choose-assignment-schedule.js')).chooseAssignmentSchedule(schedules),
-    consoleError = (...args) => console.error(...args),
     changeDate = () => {},
   } = actions;
 
   let draggedData = null;
   let stopMonthEdges = () => {};
+  const currentScheduleIndex = (reference) => scheduleSessionId(reference) === (currentSessionId.value || 'S_DEFAULT')
+    ? scheduledTasks.value.findIndex(task => isSameScheduledBlock(task, reference))
+    : -1;
 
   const startMonthEdges = (scroller) => {
     const doc = scroller.ownerDocument;
@@ -163,8 +166,18 @@ export function registerScheduleDragDropFeature(context) {
       draggedData = null;
       if (target && drag.view === sidebarTab.value) {
         const targetId = target.dataset.statId;
-        const item = itemPool.value.find(item => item.id === drag.item.id);
-        if (!item || (item[drag.view === 'project' ? 'editorId' : 'musicianId'] || '__UNASSIGNED__') === targetId) return;
+        const session = currentSessionId.value || 'S_DEFAULT';
+        if ((drag.item.sessionId || 'S_DEFAULT') !== session) return;
+        const item = itemPool.value.find(item => item.id === drag.item.id && (item.sessionId || 'S_DEFAULT') === session);
+        if (!item) return;
+        const stage = stageFromView(drag.view);
+        const originalOwner = getAssigneeId(item, stage);
+        if ((originalOwner || UNASSIGNED_ID) === targetId) return;
+        const assignmentConflicts = () => hasConflictingTaskAssignment(
+          itemPool.value, item, { ...item, [ownerKeyForStage(stage)]: targetId }, settings,
+        );
+        const showDuplicateAssignment = () => openAlertModal('已创建任务', '当前日程中，该项目、乐器和演奏员的组合已有任务。');
+        if (assignmentConflicts()) return showDuplicateAssignment();
         const candidates = reassignmentSchedules(scheduledTasks.value, item, drag.view, targetId);
         let scheduleId;
         if (candidates.length > 1) {
@@ -172,33 +185,22 @@ export function registerScheduleDragDropFeature(context) {
           if (scheduleId == null) return;
         }
         // The selection can outlive a view/session change; never commit across it.
-        if (sidebarTab.value !== drag.view || (item.sessionId || 'S_DEFAULT') !== (currentSessionId.value || 'S_DEFAULT')) return;
-        pushHistory();
-        if (reassignPoolTask(settings, itemPool.value, scheduledTasks.value, item.id, drag.view, targetId, scheduleId)) pushHistory();
+        if (sidebarTab.value !== drag.view || session !== (currentSessionId.value || 'S_DEFAULT') ||
+            !itemPool.value.includes(item) || getAssigneeId(item, stage) !== originalOwner) return;
+        if (scheduleId !== undefined && assignmentConflicts()) return showDuplicateAssignment();
+        commitWorkspaceChange({ settings, itemPool, scheduledTasks }, draft =>
+          reassignPoolTask(draft.settings, draft.pool, draft.tasks, item.id, drag.view, targetId, scheduleId, session),
+        { pushHistory, openAlertModal, refreshTrackList });
       }
       return;
     }
 
     if (draggedData.source === 'schedule') {
-      const taskToDelete = draggedData.item;
-
-      if (await isResourceCompleted(taskToDelete)) {
-        draggedData = null;
-        return openAlertModal('操作被拒绝', '该任务所属对象已处于【完成】状态，禁止移回任务池。');
-      }
-
-      if (taskToDelete.templateId) {
-        await clearPoolRecord(taskToDelete.templateId, taskToDelete, true);
-      } else if (typeof clearAggregateRecords === 'function') {
-        await clearAggregateRecords(taskToDelete, true);
-      } else {
-        consoleError('找不到 clearAggregateRecords 函数，无法清理聚合数据');
-      }
-
-      unlinkSchedule(settings, itemPool?.value || [], taskToDelete);
-      scheduledTasks.value = scheduledTasks.value.filter((task) => task.scheduleId !== taskToDelete.scheduleId);
-
-      pushHistory();
+      const taskToDelete = scheduledTasks.value[currentScheduleIndex(draggedData.item)];
+      const expectedBlock = draggedData.item;
+      draggedData = null;
+      if (taskToDelete === expectedBlock) await removeBooking(taskToDelete, { toPool: true, expectedBlock });
+      return;
     }
 
     draggedData = null;
@@ -268,7 +270,7 @@ export function registerScheduleDragDropFeature(context) {
     }
 
     if (checkOverlap(dateStr, newStartTime, newDuration, excludeId, checkType, scheduleIdentity(item, source, sidebarTab.value))) {
-      openAlertModal('时间冲突', '该时间段已有同类型的其他安排。');
+      openAlertModal('时间冲突', bookingConflictMessage);
       draggedData = null;
       return;
     }
@@ -290,13 +292,9 @@ export function registerScheduleDragDropFeature(context) {
       scheduledTasks.value.push(newTask);
       allocateNewSchedule(settings, itemPool?.value || (source === 'pool' ? [item] : []), newTask);
     } else if (source === 'schedule') {
-      const index = scheduledTasks.value.findIndex((task) => task.scheduleId === item.scheduleId);
-      if (index !== -1) {
-        const newTask = JSON.parse(JSON.stringify(item));
-        newTask.date = dateStr;
-        newTask.startTime = newStartTime;
-        scheduledTasks.value[index] = newTask;
-      }
+      const index = currentScheduleIndex(item);
+      if (index === -1) { draggedData = null; return; }
+      scheduledTasks.value[index] = { ...scheduledTasks.value[index], date: dateStr, startTime: newStartTime };
     } else if (source === 'pool') {
       const newTask = {
         scheduleId: getNow(),
@@ -346,17 +344,15 @@ export function registerScheduleDragDropFeature(context) {
     }
 
     if (checkOverlap(dateStr, targetStartTime, targetDuration, excludeId, checkType, scheduleIdentity(item, source, sidebarTab.value))) {
-      openAlertModal('时间冲突', '该日期已有同类型的其他安排。');
+      openAlertModal('时间冲突', bookingConflictMessage);
       draggedData = null;
       return;
     }
 
     if (source === 'schedule') {
-      const index = scheduledTasks.value.findIndex((scheduledTask) => scheduledTask.scheduleId === item.scheduleId);
+      const index = currentScheduleIndex(item);
       if (index !== -1) {
-        const newTask = JSON.parse(JSON.stringify(item));
-        newTask.date = dateStr;
-        scheduledTasks.value[index] = newTask;
+        scheduledTasks.value[index] = { ...scheduledTasks.value[index], date: dateStr };
         pushHistory();
       }
     } else if (source === 'aggregate' || source === 'pool') {

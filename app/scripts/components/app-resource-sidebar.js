@@ -1,4 +1,5 @@
 import { useDesktopSpringTransition } from '../utils/desktop-spring-transition.js';
+import { playPressFeedback } from '../utils/press-feedback.js';
 import { defineAsyncComponent, nextTick, ref, watch } from 'vue';
 import { createResourceLibrary } from '../features/resource-library.js';
 import { AppMetadataLibrary } from './app-metadata-library.js';
@@ -16,6 +17,10 @@ export const AppResourceSidebar = {
     const infoSelection = ref(null);
     const openInfo = (item) => { infoSelection.value = { type: library.activeType.value, id: item.id }; };
     const openResourceInfo = (selection) => { infoSelection.value = selection; };
+    const activateGroup = (event, name) => {
+      library.toggleGroup(name);
+      playPressFeedback(event.currentTarget.closest('.library-group-header'), { tint: true });
+    };
     watch(library.activeType, () => { editingGroupId.value = null; });
     const panel = ref(null);
     const focusPanel = () => {
@@ -43,7 +48,7 @@ export const AppResourceSidebar = {
       await nextTick();
       nameInput.value?.focus({ preventScroll: true });
     };
-    return { ...library, drawerMotion, nameInput, editingGroupId, infoSelection, openInfo, openResourceInfo, panel, focusPanel, startCreate, trapFocus, navigateTabs };
+    return { ...library, drawerMotion, nameInput, editingGroupId, infoSelection, openInfo, openResourceInfo, activateGroup, panel, focusPanel, startCreate, trapFocus, navigateTabs };
   },
   template: `
     <Teleport to="body">
@@ -88,9 +93,9 @@ export const AppResourceSidebar = {
         <AppMetadataLibrary v-if="activeType === 'metadata'" :ctx="ctx" :search="search" @open-info="openResourceInfo" />
         <template v-else>
         <section v-for="group in groups" :key="activeType + group.name" class="rounded-xl bg-white/50 dark:bg-white/5 border border-black/5 dark:border-white/5 overflow-hidden">
-          <div class="flex items-center gap-1 px-2 py-1.5 bg-black/[0.025] dark:bg-black/10">
-            <button :aria-label="(isExpanded(group.name) ? '折叠' : '展开') + (group.name || '未分组')" :aria-expanded="isExpanded(group.name)" @click="toggleGroup(group.name)" class="w-7 h-8 shrink-0 text-gray-500"><i class="fa-solid fa-chevron-right text-[10px] transition-transform" :class="{'rotate-90': isExpanded(group.name)}" aria-hidden="true"></i></button>
-            <input :value="group.name" aria-label="分组名称" placeholder="未分组" :style="{color: activeTab.color}" @change="ctx.renameGroup(activeType, group.name, $event.target.value)" class="min-w-0 flex-1 bg-transparent outline-none focus:ring-1 focus:ring-blue-500 rounded px-1 py-1 text-xs font-bold">
+          <div class="library-group-header flex items-center gap-1 px-2 py-1.5" @click="activateGroup($event, group.name)">
+            <button :aria-label="(isExpanded(group.name) ? '折叠' : '展开') + (group.name || '未分组')" :aria-expanded="isExpanded(group.name)" @click.stop="activateGroup($event, group.name)" class="w-7 h-8 shrink-0 text-gray-500"><i class="fa-solid fa-chevron-right text-[10px] transition-transform" :class="{'rotate-90': isExpanded(group.name)}" aria-hidden="true"></i></button>
+            <input :value="group.name" aria-label="分组名称" placeholder="未分组" :style="{color: activeTab.color}" @click.stop @change="ctx.renameGroup(activeType, group.name, $event.target.value)" class="min-w-0 flex-1 bg-transparent outline-none focus:ring-1 focus:ring-blue-500 rounded px-1 py-1 text-xs font-bold">
             <span class="text-[10px] text-gray-500 dark:text-gray-400 px-2">{{ group.items.length }}</span>
           </div>
           <div v-show="isExpanded(group.name)" class="p-1 space-y-1">

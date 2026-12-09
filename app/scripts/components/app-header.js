@@ -131,6 +131,7 @@ export const AppHeader = {
                 <div class="hidden sm:flex items-center ml-1 gap-1 sm:gap-2">
                     <button id="tour-sync-btn"
                             @click="ctx.handleManualSync"
+                            aria-label="从云端同步日程"
                             :disabled="ctx.isSyncing"
                             class="w-11 h-11 sm:w-9 sm:h-9 rounded-md hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center transition disabled:opacity-50 group relative"
                             :title="!ctx.user ? '未登录' : (ctx.saveStatus==='saved'?'已同步':(ctx.saveStatus==='saving'?'正在保存...':'有未保存更改'))">
@@ -151,6 +152,17 @@ export const AppHeader = {
                                  'bg-red-600': ctx.saveStatus === 'error'
                              }">
                         </div>
+                    </button>
+                    <div v-if="ctx.isDesktopApp" class="desktop-save-status" role="status"
+                         :title="ctx.desktopSyncDetail"
+                         :class="{ 'desktop-save-status--warning': ctx.saveStatus === 'error' || ctx.desktopSaveLabel === '本机保存失败' }">
+                        <span>{{ ctx.desktopSaveLabel }}</span>
+                        <small>{{ ctx.desktopSyncDetail }}</small>
+                    </div>
+                    <button v-if="ctx.isDesktopApp && ctx.canExportDesktopBackup"
+                            type="button" @click="ctx.exportDesktopBackup" title="导出当前日程备份" aria-label="导出当前日程备份"
+                            class="w-9 h-9 rounded-md hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center shrink-0">
+                        <i class="fa-solid fa-file-arrow-down opacity-75" aria-hidden="true"></i>
                     </button>
                     <button @click="ctx.undo" :disabled="ctx.historyIndex <= 0"
                             class="w-11 h-11 sm:w-9 sm:h-9 rounded-md hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center transition disabled:opacity-30">
@@ -316,5 +328,15 @@ export const AppHeader = {
                 <input id="midi-import-input" type="file" accept=".mid,.midi" class="absolute opacity-0 w-0 h-0 overflow-hidden pointer-events-none" @change="ctx.handleMidiFile">
             </div>
         </header>
+
+        <Teleport to="body">
+            <div role="status" aria-live="polite" aria-atomic="true"
+                 class="pointer-events-none fixed left-1/2 top-[calc(env(safe-area-inset-top)+4.25rem)] z-[12500] w-max max-w-[calc(100%-2rem)] -translate-x-1/2">
+                <div v-if="ctx.cloudUpdateNotice || (!ctx.isDesktopApp && ctx.desktopSaveLabel === '本机保存失败')"
+                     class="rounded-full border border-black/10 dark:border-white/15 bg-white/95 dark:bg-[#292929]/95 px-4 py-2 text-center text-sm font-medium text-gray-900 dark:text-white shadow-lg backdrop-blur-xl">
+                    {{ !ctx.isDesktopApp && ctx.desktopSaveLabel === '本机保存失败' ? '本机保存失败，请先从菜单导出备份。' : ctx.cloudUpdateNotice }}
+                </div>
+            </div>
+        </Teleport>
   `,
 };

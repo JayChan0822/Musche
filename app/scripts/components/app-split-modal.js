@@ -20,7 +20,7 @@ export const AppSplitModal = {
             <div class="flex flex-col items-center">
                 <span class="text-[10px] font-bold uppercase tracking-wider text-red-500 opacity-80 mb-1">本次完成</span>
                 <span class="text-3xl font-mono font-bold text-red-500">{{ splitState.part1Str }}</span>
-                <span class="text-[9px] px-1.5 py-0.5 rounded bg-red-500/10 text-red-500 font-bold mt-1">PART 1</span>
+                <span class="text-[9px] px-1.5 py-0.5 rounded bg-red-500/10 text-red-500 font-bold mt-1">PART {{ splitState.partNumber }}</span>
             </div>
 
             <i class="fa-solid fa-arrow-right text-gray-300 dark:text-gray-600 mb-4"></i>
@@ -28,7 +28,7 @@ export const AppSplitModal = {
             <div class="flex flex-col items-center">
                 <span class="text-[10px] font-bold uppercase tracking-wider opacity-40 mb-1">留给下次</span>
                 <span class="text-3xl font-mono font-bold opacity-60">{{ splitState.part2Str }}</span>
-                <span class="text-[9px] px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10 opacity-50 font-bold mt-1">PART 2</span>
+                <span class="text-[9px] px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10 opacity-50 font-bold mt-1">PART {{ splitState.partNumber + 1 }}</span>
             </div>
         </div>
 

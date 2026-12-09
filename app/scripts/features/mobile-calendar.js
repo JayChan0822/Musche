@@ -5,13 +5,16 @@ import { weekStripGeometry } from '../utils/calendar-week-motion.js';
 import { dateFromKey, dateWeek, describeDate, lunarLabel, monthKey, monthWindow, MONTH_NAMES, shiftDate, WEEKDAYS } from '../utils/mobile-calendar-dates.js';
 import { formatDate, formatSecs } from '../utils/format.js';
 import { parseTime, timeToMinutes, formatClock } from '../utils/time.js';
+import { scheduleSessionId } from '../utils/schedule-context.js';
 
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 const clock = (minutes) => formatClock(Math.floor(minutes / 60), minutes % 60);
+const bookingKey = (task) => JSON.stringify([scheduleSessionId(task), String(task.scheduleId)]);
 
 // 手机浏览层单独持有几何/手势状态，业务变更只通过 calendarEvents 提交。
 export function useMobileCalendar(ctx) {
   const root = ref(null), monthScroller = ref(null), monthContent = ref(null), timeline = ref(null), timeCanvas = ref(null);
+  const agenda = ref(null);
   const weekStrip = ref(null), transitionLayer = ref(null), timePanel = ref(null), menuElement = ref(null);
   const mode = ref(ctx.dayViewOpen ? 'multiday' : 'month');
   const lastMode = ref('multiday');
@@ -46,8 +49,11 @@ export function useMobileCalendar(ctx) {
     return `${full ? d.getFullYear() + '年' : ''}${d.getMonth() + 1}月${d.getDate()}日 – 周${WEEKDAYS[d.getDay()]}`;
   };
   const title = (task) => task.calendarTitle || ctx.getBlockTitle(task);
-  const color = (task) => task.isCalendarEvent ? '#007aff' : task.stage === 'edit' ? '#eab308' : '#a855f7';
-  const eventStyle = (task) => ({ ...ctx.getTaskStyle(task), top: `${timeToMinutes(task.startTime) / 60 * hourHeight.value}px`, height: `${Math.max(23, parseTime(task.estDuration) / 3600 * hourHeight.value)}px`, '--event-color': color(task) });
+  const color = (task) => ctx.getScheduleColor(task);
+  const eventStyle = (task) => {
+    const style = ctx.getTaskStyle(task);
+    return { ...style, top: `${timeToMinutes(task.startTime) / 60 * hourHeight.value}px`, height: `${Math.max(23, parseTime(task.estDuration) / 3600 * hourHeight.value)}px`, '--event-color': style['--task-border'] };
+  };
   const eventRange = (task) => `${task.startTime}–${clock(Math.min(1440, timeToMinutes(task.startTime) + Math.round(parseTime(task.estDuration) / 60)))}`;
   const filteredAgenda = computed(() => {
     const q = query.value.trim().toLowerCase();
@@ -324,7 +330,7 @@ export function useMobileCalendar(ctx) {
   function openEditor(task = null, key = selected.value, minutes = Math.min(1380, Math.ceil((new Date().getHours()*60+new Date().getMinutes())/15)*15)) {
     selectedEvent.value = task?.scheduleId ?? null;
     const start = task ? timeToMinutes(task.startTime) : minutes;
-    editor.value = { original: task, title: task ? title(task) : '', date: task?.date || key, startTime: clock(start), endTime: clock(Math.min(1440,start+(task ? Math.round(parseTime(task.estDuration)/60) : 60))), allDay: !!task?.allDay, notes: task?.notes || '' };
+    editor.value = { original: task ? { ...task } : null, title: task ? title(task) : '', date: task?.date || key, startTime: clock(start), endTime: clock(Math.min(1440,start+(task ? Math.round(parseTime(task.estDuration)/60) : 60))), allDay: !!task?.allDay, notes: task?.notes || '' };
     error.value = '';
     if (!task) nextTick(() => root.value?.querySelector('.mc-event-title-input')?.focus());
   }
@@ -400,7 +406,7 @@ export function useMobileCalendar(ctx) {
     cancelGesture(); cancelPress(); pager.jump(0);
     const el = event.target.closest('.mc-event');
     const initialTop = timeToMinutes(task.startTime), initialDuration = Math.round(parseTime(task.estDuration)/60);
-    edit = { id: event.pointerId, task, el, edge, x:event.clientX, y:event.clientY, lastX:event.clientX, lastY:event.clientY, start:initialTop, duration:initialDuration,
+    edit = { id: event.pointerId, task: { ...task }, el, edge, x:event.clientX, y:event.clientY, lastX:event.clientX, lastY:event.clientY, start:initialTop, duration:initialDuration,
       top:initialTop, bottom:initialTop+initialDuration, date:task.date, pointerType:event.pointerType, moved:false, scroll:timeline.value.scrollTop, active:false,
       canvasTop:timeCanvas.value.getBoundingClientRect().top, pageShift:0, pageAtEdge:createDragEdgePaging(),
       overlays:el.ownerDocument.querySelectorAll('.mobile-search-bar, .mobile-tab-bar') };
@@ -493,6 +499,19 @@ export function useMobileCalendar(ctx) {
   watch(() => ctx.dayViewOpen, open => { if (open && mode.value==='month') openDate(selected.value); });
   watch(() => ctx.selectedDay, () => { nextTick(() => writePager(pager.position)); });
   watch(timeline, el => { ctx.dayViewContainer=el; if(el) el.scrollTop=savedScroll; });
+  watch(() => ctx.mobileBookingFocus, async (target) => {
+    if (!target) return;
+    await nextTick();
+    if (disposed || target !== ctx.mobileBookingFocus || ctx.mobileTab !== 'schedule' || selected.value !== target.date) return;
+    pager.jump(0);
+    const scroller = mode.value === 'list' ? agenda.value : timeline.value;
+    const key = bookingKey(target);
+    const card = Array.from(scroller?.querySelectorAll('[data-booking-key]') || []).find(el => el.dataset.bookingKey === key);
+    if (!card) return;
+    const top = scroller.scrollTop + card.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    scroller.scrollTop = clamp(top - Math.min(80, scroller.clientHeight / 4), 0, scroller.scrollHeight - scroller.clientHeight);
+    if (scroller === timeline.value) savedScroll = scroller.scrollTop;
+  }, { flush: 'post' });
   onMounted(async () => {
     await nextTick(); width.value=root.value.clientWidth;
     observer=new ResizeObserver(() => { width.value=root.value?.clientWidth || 402; writePager(pager.position); measureMonths(); if(morphGeometry) { clearMorph(); navigation.jump(mode.value==='month'?0:1); } });
@@ -502,11 +521,11 @@ export function useMobileCalendar(ctx) {
   });
   watch([mode, () => ctx.mobileTab], () => { if (edit) eventEnd({pointerId:edit.id}, true); });
   onBeforeUnmount(() => { disposed=true; if (edit) eventEnd({pointerId:edit.id}, true); for (const motion of sheetMotions.values()) motion.spring.dispose(); for (const motion of modeMotions.values()) { motion.x.dispose(); motion.scale.dispose(); } ctx.dayViewContainer=null; cancelPress(); navigation.dispose(); pager.dispose(); menuSpring.dispose(); observer?.disconnect(); clearInterval(minuteTimer); cancelAnimationFrame(scrollFrame); clearMorph(); });
-  return { root, monthScroller, monthContent, timeline, timeCanvas, weekStrip, transitionLayer, timePanel, menuElement,
+  return { root, monthScroller, monthContent, timeline, timeCanvas, agenda, weekStrip, transitionLayer, timePanel, menuElement,
     mode, selected, selectedEvent, movingEvent, today, nowMinutes, draft, months, visibleMonth, monthName, selectedMonth, week, stripDays, dates, activeDates, multi, rows, hourHeight, allDayHeight,
     menuOpen, query, editor, error, filteredAgenda, MONTH_NAMES, WEEKDAYS,
-    hasRecordingInfo: ctx.hasRecordingInfo, isTaskGhost: ctx.isTaskGhost,
-    tasks, title, color, eventStyle, eventRange, lunarLabel, dayTitle, openDate, backToMonth, selectDate, setMode, jumpToday, navigate, monthScroll, toggleMenu,
+    hasRecordingInfo: ctx.hasRecordingInfo, hasScheduleSplit: ctx.hasScheduleSplit, isTaskGhost: ctx.isTaskGhost,
+    tasks, title, color, bookingKey, eventStyle, eventRange, lunarLabel, dayTitle, openDate, backToMonth, selectDate, setMode, jumpToday, navigate, monthScroll, toggleMenu,
     pointerDown, pointerMove, pointerUp, cancelGesture, openEditor, saveEditor, closeEditor, deleteEvent,
     eventDown, eventMove, eventEnd, eventClick, openTask,
     sheetEnter: (el,done)=>animateSheet(el,done,true), sheetLeave:(el,done)=>animateSheet(el,done,false),

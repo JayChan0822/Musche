@@ -5,7 +5,7 @@ import { AppUtilityModalsShell } from './app-utility-modals-shell.js';
 import { AppUniversalModalsShell } from './app-universal-modals-shell.js';
 import { AppPickerModalsShell } from './app-picker-modals-shell.js';
 import { AppExportCreditModalsShell } from './app-export-credit-modals-shell.js';
-import { AppMidiCsvImportModalsShell } from './app-midi-csv-import-modals-shell.js';
+import { AppMidiModalsShell } from './app-midi-modals-shell.js';
 import { AppMetadataInfoModalsShell } from './app-metadata-info-modals-shell.js';
 
 export const appRootOverlayShellComponents = {
@@ -16,6 +16,6 @@ export const appRootOverlayShellComponents = {
   AppUniversalModalsShell,
   AppPickerModalsShell,
   AppExportCreditModalsShell,
-  AppMidiCsvImportModalsShell,
+  AppMidiModalsShell,
   AppMetadataInfoModalsShell,
 };

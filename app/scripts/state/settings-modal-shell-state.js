@@ -45,8 +45,6 @@ export const createSettingsModalShellState = defineShellState('createSettingsMod
         'helpers.metadataModalHandlers.handleRecRename',
         'helpers.metadataModalHandlers.removeRecItem',
         'helpers.metadataModalHandlers.addRecItem',
-        'helpers.triggerCSV',
-        'helpers.handleCSVImport',
         'helpers.factoryReset',
     ],
 });

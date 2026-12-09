@@ -10,7 +10,6 @@ export const AppMobileControls = {
   },
   setup(props) {
     const viewportInset = ref(0);
-    const searchTop = ref(null);
     const mobileSearchInput = ref(null);
     let revealFrame = 0;
     const activateSearch = (event) => {
@@ -35,7 +34,6 @@ export const AppMobileControls = {
       document.documentElement.classList.remove('mobile-search-focused');
       document.documentElement.style.removeProperty('--search-page-height');
       document.documentElement.style.removeProperty('--search-page-offset');
-      searchTop.value = null;
       props.ctx.handleSearchBlur();
     };
     const viewport = window.visualViewport;
@@ -48,8 +46,6 @@ export const AppMobileControls = {
           // Safari 会平移 visual viewport，即使画布高度固定仍需补偿这个偏移。
           const offset = viewport?.pageTop ?? window.scrollY;
           document.documentElement.style.setProperty('--search-page-offset', `${offset}px`);
-          const bottom = (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight);
-          searchTop.value = Math.max(12, bottom - 42 - 16);
         }
     };
     onMounted(() => {
@@ -69,7 +65,7 @@ export const AppMobileControls = {
       document.documentElement.style.removeProperty('--search-page-height');
       document.documentElement.style.removeProperty('--search-page-offset');
     });
-    return { viewportInset, searchTop, mobileSearchInput, activateSearch, focusSearch, blurSearch };
+    return { viewportInset, mobileSearchInput, activateSearch, focusSearch, blurSearch };
   },
   template: `
             <template v-if="ctx.isMobile">
@@ -77,7 +73,7 @@ export const AppMobileControls = {
                 <div v-if="ctx.isSearchFocused" class="mobile-search-backdrop"
                      aria-hidden="true" @pointerdown.prevent="mobileSearchInput?.blur()"></div>
                 <!-- 常驻 dock 上方，输入和清空后都保持原位。 -->
-                <div class="mobile-search-bar fixed z-[850]" :style="searchTop === null ? {'--mobile-keyboard-inset':viewportInset+'px'} : {top:searchTop+'px',bottom:'auto'}">
+                <div class="mobile-search-bar fixed z-[850]" :style="{'--mobile-keyboard-inset':viewportInset+'px'}">
                     <div class="relative w-full h-full shadow-lg rounded-full">
                         <div class="mobile-search-surface absolute inset-0 backdrop-blur-xl rounded-full border border-white/40 dark:border-white/10 shadow-sm"></div>
 
@@ -121,7 +117,7 @@ export const AppMobileControls = {
                     </div>
                 </Transition>
 
-                <div class="mobile-tab-bar">
+                <div class="mobile-tab-bar" :style="{'--mobile-keyboard-inset':viewportInset+'px'}">
                     <button aria-label="任务池" @click="ctx.mobileTab='pool'; ctx.showMobileTaskInput=false"
                             class="mobile-tab-item"
                             :class="{'active': ctx.mobileTab==='pool' && !ctx.showMobileTaskInput && !ctx.isSearchFocused}">

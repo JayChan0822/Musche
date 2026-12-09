@@ -23,6 +23,7 @@ export function registerAppRuntimeFeature(context = {}) {
     actions: {
       scrollToMonthDate: (date) => actions.scrollToMonthDate(date),
       bootSessionData: (options) => actions.bootSessionData(options),
+      refreshCloudData: actions.refreshCloudData,
       nextTick: actions.nextTick,
     },
   });
@@ -35,6 +36,7 @@ export function registerAppRuntimeFeature(context = {}) {
       user: refs.user,
       saveStatus: refs.saveStatus,
       isBootstrappingData: refs.isBootstrappingData,
+      isDesktopApp: refs.isDesktopApp,
     },
     state: {
       settings: state.settings,
@@ -44,12 +46,30 @@ export function registerAppRuntimeFeature(context = {}) {
     },
     actions: {
       saveToCloud: () => actions.saveToCloud(),
+      isApplyingCloudContent: actions.isApplyingCloudContent,
+      checkpointPendingChanges: actions.checkpointPendingChanges,
+      setLocalDraftStatus: actions.setLocalDraftStatus,
     },
     vue,
   });
 
   const mountAppRuntime = () => {
     dataAutosaveFeature.mountDataAutosaveWatcher();
+    if (refs.showTrackList && refs.trackListData) {
+      vue.watch(refs.currentSessionId, (sessionId) => {
+        const active = refs.trackListData.value?.taskRef;
+        if (active && (active.sessionId || 'S_DEFAULT') !== sessionId) refs.showTrackList.value = false;
+      }, { flush: 'sync' });
+    }
+    if (actions.subscribeToCloudUpdates) {
+      vue.watch(
+        () => refs.isBootstrappingData.value ? null : refs.user.value?.id,
+        (accountId, _previousId, onCleanup) => {
+          if (accountId) onCleanup(actions.subscribeToCloudUpdates(accountId));
+        },
+        { immediate: true },
+      );
+    }
   };
 
   return {

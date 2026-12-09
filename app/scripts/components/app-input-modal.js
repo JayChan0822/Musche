@@ -10,7 +10,7 @@ export const AppInputModal = {
     return props.ctx;
   },
   template: `
-<div v-if="showInputModal" class="modal-overlay z-[10000]" @click.self="closeInputModal">
+<div v-if="showInputModal" class="modal-overlay modal-overlay--input" @click.self="closeInputModal">
     <div class="modal-window w-[350px] p-6 animate-[fadeIn_0.2s] flex flex-col gap-4">
         <h3 class="font-bold text-lg">{{ inputModalConfig.title }}</h3>
 

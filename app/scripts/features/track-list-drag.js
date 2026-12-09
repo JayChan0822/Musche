@@ -10,6 +10,7 @@ export function createTrackListDragHandlers(deps) {
     moveDivider,
     pushHistory,
     syncTrackItemScheduleSection,
+    sectionFor = item => item.sectionIndex ?? 0,
   } = deps;
 
   let dividerDragState = null;
@@ -44,7 +45,7 @@ export function createTrackListDragHandlers(deps) {
       parseFloat(dividerStyle.marginBottom);
 
     let startIndex = trackListData.value.items.findIndex(
-      (item) => item.sectionIndex === sectionIndex,
+      (item) => sectionFor(item) >= sectionIndex,
     );
     if (startIndex === -1) startIndex = trackListData.value.items.length;
 
@@ -67,6 +68,7 @@ export function createTrackListDragHandlers(deps) {
     draggingSectionIndex.value = sectionIndex;
 
     dividerDragState = {
+      list: trackListData.value,
       targetEl: actualTarget,
       ghost,
       ghostHeight,
@@ -208,8 +210,8 @@ export function createTrackListDragHandlers(deps) {
       trackListContainerRef.value?.classList.remove('divider-drag-active');
     };
 
-    const { sectionIndex, startIndex, virtualIndex } = completedDrag;
-    if (virtualIndex === startIndex) {
+    const { list, sectionIndex, startIndex, virtualIndex } = completedDrag;
+    if (list !== trackListData.value || virtualIndex === startIndex) {
       clearTaskTransforms();
       cleanupVisuals();
       return;
@@ -219,10 +221,11 @@ export function createTrackListDragHandlers(deps) {
     const direction = diff > 0 ? 'down' : 'up';
     const moves = Math.abs(diff);
 
-    for (let index = 0; index < moves; index++) {
-      moveDivider(sectionIndex, direction, false);
+    let applied = 0;
+    for (; applied < moves; applied++) {
+      if (moveDivider(sectionIndex, direction, false) === false) break;
     }
-    pushHistory();
+    if (applied) pushHistory();
     // 与数据提交保持在同一事件栈中清掉预览位移。Vue 会在浏览器绘制前完成
     // DOM 重排，避免最终布局再叠加一次旧 translateY。
     clearTaskTransforms();
@@ -319,6 +322,7 @@ export function createTrackListDragHandlers(deps) {
 
       trackDragState = {
         item,
+        list: trackListData.value,
         targetEl: triggerEl,
         ghost,
         allMovableEls,
@@ -474,6 +478,7 @@ export function createTrackListDragHandlers(deps) {
       domStartIndex,
       virtualDomIndex,
       item,
+      list,
     } = trackDragState;
 
     if (targetEl) targetEl.style.opacity = '';
@@ -485,10 +490,12 @@ export function createTrackListDragHandlers(deps) {
     });
     stopTrackListAutoScroll();
 
-    const didMove = domStartIndex !== virtualDomIndex || dataStartIndex !== virtualDataIndex;
+    const didMove = list === trackListData.value && list.items[dataStartIndex] === item &&
+      (domStartIndex !== virtualDomIndex || dataStartIndex !== virtualDataIndex);
     if (didMove) {
-      const items = trackListData.value.items;
-      const previousSectionIndex = item.sectionIndex;
+      const items = [...list.items];
+      const previousSectionIndex = sectionFor(item);
+      let sectionIndex = previousSectionIndex;
 
       if (dataStartIndex !== virtualDataIndex) {
         items.splice(dataStartIndex, 1);
@@ -502,17 +509,21 @@ export function createTrackListDragHandlers(deps) {
       const prevEl = tempDomArray[virtualDomIndex - 1];
 
       if (prevEl && prevEl.id && prevEl.id.startsWith('sec-divider-')) {
-        item.sectionIndex = parseInt(prevEl.id.replace('sec-divider-', ''), 10);
+        sectionIndex = parseInt(prevEl.id.replace('sec-divider-', ''), 10);
       } else if (items.length > 1) {
         if (virtualDataIndex === 0) {
-          item.sectionIndex = items[1].sectionIndex;
+          sectionIndex = sectionFor(items[1]);
         } else {
-          item.sectionIndex = items[virtualDataIndex - 1].sectionIndex;
+          sectionIndex = sectionFor(items[virtualDataIndex - 1]);
         }
       }
 
-      syncTrackItemScheduleSection(item, previousSectionIndex);
-      pushHistory();
+      if (sectionIndex === previousSectionIndex) {
+        list.items = items;
+      } else if (syncTrackItemScheduleSection(item, previousSectionIndex, sectionIndex)) {
+        list.items = items;
+        pushHistory();
+      }
     }
 
     trackDragState = null;

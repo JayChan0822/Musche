@@ -1,5 +1,7 @@
 import { hasStableScheduleLinks, resolveItemSchedule } from '../utils/stable-schedule.js';
 import { getScheduleStage, stageFromView } from '../utils/workflow.js';
+import { findScheduledBlock, scheduleSessionId } from '../utils/schedule-context.js';
+import { watch } from 'vue';
 export function registerSelectionFeature(context) {
   const { refs, actions = {}, state = {} } = context;
   const { settings } = state;
@@ -20,15 +22,21 @@ export function registerSelectionFeature(context) {
     getVisiblePoolItems = () => [],
     scrollToSidebarItem = () => {},
     smartScrollToTask = () => {},
+    inspectSchedule = () => {},
   } = actions;
 
-  const selectScheduleTask = (id) => {
-    selectedSource.value = 'schedule';
-    selectedTaskId.value = id;
-    selectedPoolIds.value.clear();
+  const activeSession = () => currentSessionId?.value || 'S_DEFAULT';
 
-    const task = scheduledTasks.value.find((candidate) => candidate.scheduleId === id);
+  const selectScheduleTask = (reference) => {
+    const isBlock = typeof reference === 'object' && reference !== null;
+    if (isBlock && scheduleSessionId(reference) !== activeSession()) return;
+    const id = isBlock ? reference.scheduleId : reference;
+    const task = findScheduledBlock(scheduledTasks.value, id, activeSession());
     if (!task) return;
+    selectedSource.value = 'schedule';
+    selectedTaskId.value = task.scheduleId;
+    selectedPoolIds.value.clear();
+    inspectSchedule(task);
 
     let targetId = null;
     if (sidebarTab.value === 'project') targetId = task.editorId || task.projectId;
@@ -63,6 +71,7 @@ export function registerSelectionFeature(context) {
     selectedSource.value = null;
     selectedPoolIds.value.clear();
   };
+  if (currentSessionId) watch(activeSession, clearSelection, { flush: 'sync' });
 
   const selectPoolTaskRange = (id, visibleItems = []) => {
     const startIdx = visibleItems.findIndex((item) => item.id === lastPoolClickId.value);
@@ -77,10 +86,9 @@ export function registerSelectionFeature(context) {
   };
 
   const jumpToPoolSchedule = (id) => {
-    const poolItem = itemPool.value.find((item) => item.id === id);
+    const activeSessionId = activeSession();
+    const poolItem = itemPool.value.find(item => item.id === id && scheduleSessionId(item) === activeSessionId);
     if (!poolItem) return;
-
-    const activeSessionId = currentSessionId?.value || 'S_DEFAULT';
     if (hasStableScheduleLinks(settings)) {
       const block = resolveItemSchedule(settings, poolItem, sidebarTab.value, scheduledTasks.value.filter(task =>
         (task.sessionId || 'S_DEFAULT') === activeSessionId && getScheduleStage(task) === stageFromView(sidebarTab.value)));

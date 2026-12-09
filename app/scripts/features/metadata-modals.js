@@ -127,6 +127,7 @@ export function registerMetadataModalsFeature(context) {
             pushHistory: actions.pushHistory,
             openConfirmModal: actions.openConfirmModal,
             openAlertModal: actions.openAlertModal,
+            checkOverlap: actions.checkOverlap,
           },
         });
         recInfoFeatureRef.value = recInfoFeature;

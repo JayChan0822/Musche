@@ -1,5 +1,7 @@
 import { computed, reactive, ref } from 'vue';
 import { formatRecordingInfoNames, recordingInfoNames, RECORDING_INFO_SEPARATOR } from '../utils/recording-info-names.js';
+import { bookingConflictMessage, bookingStudioNames } from '../domain/booking-conflicts.js';
+import { viewFromStage } from '../utils/workflow.js';
 
 const REC_INFO_FIELDS = ['studio', 'engineer', 'operator', 'assistant'];
 
@@ -20,6 +22,7 @@ export function registerRecInfoFeature(context) {
     pushHistory,
     openConfirmModal = () => {},
     openAlertModal = () => {},
+    checkOverlap = () => false,
     promptForValue = (message) => prompt(message),
   } = actions;
 
@@ -51,17 +54,27 @@ export function registerRecInfoFeature(context) {
       .sort((a, b) => a.name.localeCompare(b.name, 'zh-CN', { numeric: true }));
   });
 
+  const findSchedule = (reference) => reference && scheduledTasks.value.find(task =>
+    String(task.scheduleId) === String(reference.scheduleId) &&
+    (task.sessionId || 'S_DEFAULT') === (reference.sessionId || 'S_DEFAULT'));
+  let recInfoTarget;
+  let recInfoField;
+
   const openRecInfoModal = () => {
-    const task = trackListData.value.taskRef;
+    const task = findSchedule(trackListData.value?.taskRef);
     if (!task) return;
 
-    const editing = sidebarTab.value === 'project';
-    const info = (editing ? task.editInfo : task.recordingInfo) || {};
+    recInfoTarget = task;
+    const stage = task.stage || trackListData.value.stage;
+    const editing = stage ? stage === 'edit' : sidebarTab.value === 'project';
+    recInfoField = editing ? 'editInfo' : 'recordingInfo';
+    const info = task[recInfoField] || {};
 
     REC_INFO_FIELDS.forEach((field) => {
       const value = info[field] || (editing && field === 'engineer' ? info.EditEngineer : '');
       recInfoForm[field] = formatRecordingInfoNames(value);
     });
+    recInfoForm.studio = bookingStudioNames({ ...task, stage: editing ? 'edit' : 'rec' }, settings.studios).join(RECORDING_INFO_SEPARATOR);
     recInfoForm.notes = info.notes || '';
     activeRecDropdown.value = null;
     recDropdownSearch.value = '';
@@ -70,8 +83,11 @@ export function registerRecInfoFeature(context) {
   };
 
   const saveRecInfo = () => {
-    const task = trackListData.value.taskRef;
-    if (!task) return;
+    const task = findSchedule(recInfoTarget);
+    if (!task) {
+      showRecInfoModal.value = false;
+      return;
+    }
 
     const newData = {};
     REC_INFO_FIELDS.forEach((field) => {
@@ -79,15 +95,21 @@ export function registerRecInfoFeature(context) {
     });
     newData.notes = recInfoForm.notes.trim();
 
-    if (sidebarTab.value === 'project') {
-      task.editInfo = newData;
-    } else {
-      task.recordingInfo = newData;
+    const stage = recInfoField === 'editInfo' ? 'edit' : 'rec';
+    const originalStudios = bookingStudioNames({ ...task, stage }, settings.studios).join(RECORDING_INFO_SEPARATOR);
+    if (newData.studio !== originalStudios) {
+      const candidate = { ...task, stage, studioId: undefined, [recInfoField]: newData };
+      if (checkOverlap(task.date, task.startTime, task.estDuration, task.scheduleId, viewFromStage(stage), candidate)) {
+        openAlertModal('时间冲突', bookingConflictMessage);
+        return;
+      }
+      delete task.studioId;
     }
-
-    const idx = scheduledTasks.value.findIndex((scheduledTask) => scheduledTask.scheduleId === task.scheduleId);
-    if (idx !== -1) {
-      scheduledTasks.value[idx] = { ...task };
+    task[recInfoField] = newData;
+    const trackList = trackListData.value;
+    if (trackList && findSchedule(trackList.taskRef) === task) {
+      trackList.taskRef = task;
+      if (trackList.schedules) trackList.schedules = trackList.schedules.map(block => findSchedule(block) || block);
     }
 
     pushHistory();
@@ -157,15 +179,19 @@ export function registerRecInfoFeature(context) {
     const oldKey = oldName.toLowerCase();
     const updateTask = (task) => {
       for (const info of [task.recordingInfo, task.editInfo]) {
-        const names = recordingInfoNames(info?.[type]);
-        if (names.some((name) => name.toLowerCase() === oldKey)) {
-          info[type] = formatRecordingInfoNames(names.map((name) => name.toLowerCase() === oldKey ? targetName : name).join(RECORDING_INFO_SEPARATOR));
+        for (const field of type === 'engineer' ? ['engineer', 'EditEngineer'] : [type]) {
+          const names = recordingInfoNames(info?.[field]);
+          if (names.some(name => name.toLowerCase() === oldKey)) {
+            info[field] = formatRecordingInfoNames(names.map(name => name.toLowerCase() === oldKey ? targetName : name).join(RECORDING_INFO_SEPARATOR));
+          }
         }
       }
     };
 
     itemPool?.value?.forEach(updateTask);
     scheduledTasks.value.forEach(updateTask);
+    settings.workflow?.workLogs?.forEach(updateTask);
+    itemPool?.value?.forEach(item => Object.values(item.records || {}).filter(Boolean).forEach(updateTask));
   };
 
   const handleRecRename = (type, item, event) => {

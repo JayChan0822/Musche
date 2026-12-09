@@ -7,29 +7,28 @@ import {
   appStateFactoriesModule,
 } from './helpers/app-boundary-assertions.mjs';
 
-test('app bootstrap creates MIDI/CSV import modal group ctx through a focused state factory', () => {
+test('app bootstrap creates MIDI modal group ctx through a focused state factory', () => {
   assert.match(
     appStateFactoriesModule,
-    /import \{ createMidiCsvImportModalsShellState \} from '\.\.\/state\/midi-csv-import-modals-shell-state\.js';/,
-    'app state factories should import the MIDI/CSV import modal group shell ctx factory',
+    /import \{ createMidiModalsShellState \} from '\.\.\/state\/midi-modals-shell-state\.js';/,
+    'app state factories should import the MIDI modal group shell ctx factory',
   );
   assert.match(
     appStateFactoriesModule,
-    /function createRootMidiCsvImportModalsShellState\(options\)\s*\{[\s\S]*return createMidiCsvImportModalsShellState\(\{[\s\S]*reactive,[\s\S]*\.\.\.options,[\s\S]*\}\);[\s\S]*\}/,
-    'app state factories should bind Vue reactive for the MIDI/CSV import modal group shell ctx factory',
+    /function createRootMidiModalsShellState\(options\)\s*\{[\s\S]*return createMidiModalsShellState\(\{[\s\S]*reactive,[\s\S]*\.\.\.options,[\s\S]*\}\);[\s\S]*\}/,
+    'app state factories should bind Vue reactive for the MIDI modal group shell ctx factory',
   );
   assert.match(
     appScript,
-    /const\s+\{[\s\S]*\bcreateRootMidiCsvImportModalsShellState\b[\s\S]*\}\s*=\s*createAppDependencies\(\);/,
-    'app.js should get the MIDI/CSV import modal group shell ctx factory from createAppDependencies()',
+    /const\s+\{[\s\S]*\bcreateRootMidiModalsShellState\b[\s\S]*\}\s*=\s*createAppDependencies\(\);/,
+    'app.js should get the MIDI modal group shell ctx factory from createAppDependencies()',
   );
   assertRootShellCtx({
-    ctxName: 'appMidiCsvImportModalsShell',
-    factoryName: 'createRootMidiCsvImportModalsShellState',
+    ctxName: 'appMidiModalsShell',
+    factoryName: 'createRootMidiModalsShellState',
     dependencies: [
       'appMidiManagerModal',
       'appMidiImportModal',
-      'appCsvImportModal',
     ],
   });
   assert.match(
@@ -67,7 +66,7 @@ test('app bootstrap creates MIDI/CSV import modal group ctx through a focused st
   );
   assert.doesNotMatch(
     appScript,
-    /const appMidiCsvImportModalsShell\s*=\s*reactive\(\{[\s\S]*appMidiManagerModal[\s\S]*appMidiImportModal[\s\S]*appCsvImportModal[\s\S]*\}\);/,
-    'app.js should not own the MIDI/CSV import modal group reactive ctx object after shell ctx extraction',
+    /const appMidiModalsShell\s*=\s*reactive\(\{[\s\S]*appMidiManagerModal[\s\S]*appMidiImportModal[\s\S]*\}\);/,
+    'app.js should not own the MIDI modal group reactive ctx object after shell ctx extraction',
   );
 });

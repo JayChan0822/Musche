@@ -143,7 +143,6 @@ html.dark .mobile-tab-bar {
 
 .mobile-stat-card {
     background: rgba(255, 255, 255, 0.7);
-    backdrop-filter: blur(10px);
     border-radius: 24px;
     padding: 16px 20px;
     margin-bottom: 8px;
@@ -156,6 +155,17 @@ html.dark .mobile-tab-bar {
 html.dark .mobile-stat-card {
     background: rgba(40, 40, 40, 0.6);
     border-color: rgba(255, 255, 255, 0.05);
+}
+
+.compact-stat-card {
+    cursor: pointer;
+    transform-origin: center top;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .compact-stat-card:active:not(:has(button:active, [data-stat-details]:active)) {
+        transform: scale(.985);
+    }
 }
 
 .mobile-header-nav {
@@ -469,10 +479,6 @@ html.dark .mobile-resize-bar {
     .track-list-modal .track-list-search-input:focus { width:100%; min-width:0; font-size:11px; }
     .track-list-tools > button { width:24px; height:28px; flex-shrink:0; }
     .track-list-modal .track-card { padding:6px; }
-    .track-work-attempt { flex-wrap:nowrap; gap:4px; font-size:10px; }
-    .track-work-attempt > span, .track-work-attempt > select { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-    .track-work-attempt > button { flex-shrink:0; white-space:nowrap; padding:6px 4px; }
-    .track-work-attempt > input { width:88px; min-width:0; padding:2px; font-size:10px; }
     .track-time-row { gap:3px; padding:4px; }
     .track-time-field { min-width:0; gap:2px; }
     .track-time-field input { width:0; min-width:0; max-width:100%; font-size:10px; }

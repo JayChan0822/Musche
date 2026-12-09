@@ -168,6 +168,43 @@ html.dark .stat-card:hover {
 
 /* Respond to the actual event size, including zoom and split-pane resizing. */
 .task-block { container: schedule-card / size; }
+
+.task-block[data-schedule-split-preview] {
+    cursor: url("/icon/scissors-cursor.png") 2 12, crosshair;
+}
+
+.schedule-split-preview {
+    position: absolute;
+    inset: -1px 0;
+    z-index: 16;
+    pointer-events: none;
+    --split-guide-color: #0064d3;
+}
+
+html.dark .schedule-split-preview { --split-guide-color: #71b7ff; }
+
+.schedule-split-guide {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 0;
+    border-top: 1px dashed var(--split-guide-color);
+}
+
+.schedule-split-guide span {
+    position: absolute;
+    right: 3px;
+    top: -1px;
+    transform: translateY(-50%);
+    padding: 0 4px;
+    border-radius: 3px;
+    background: var(--split-guide-color);
+    color: #fff;
+    font: 600 10px/14px ui-monospace, monospace;
+}
+
+html.dark .schedule-split-guide span { color: #111; }
+
 .schedule-block-content {
     display: flex;
     flex-direction: column;
@@ -196,6 +233,34 @@ html.dark .stat-card:hover {
     opacity: .8;
 }
 .schedule-block-duration { opacity: .7; }
+.schedule-block-markers {
+    position: absolute;
+    bottom: 1px;
+    right: 2px;
+    z-index: 15;
+    display: flex;
+    gap: 3px;
+    font-size: 10px;
+    opacity: .9;
+    pointer-events: none;
+}
+.task-block:has(.schedule-block-markers > :nth-child(2)) .schedule-block-content { padding-right: 24px; }
+.split-part-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    flex-shrink: 0;
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: rgb(234 88 12 / 12%);
+    color: #9a3412;
+    font-size: 9px;
+    line-height: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+    text-decoration: none;
+}
+.dark .split-part-badge { color: #fdba74; }
 @container schedule-card (height < 50px) {
     .schedule-block-duration { display: none; }
 }
@@ -236,14 +301,28 @@ html.dark .task-block .secondary-text {
     color: #a1a1a6 !important;
 }
 
-.task-block.is-selected {
-    box-shadow: 0 0 0 2px #0A84FF, 0 8px 16px rgba(0, 0, 0, 0.2);
+.task-block:is(.is-selected, .is-flashing) {
+    outline: 1px solid var(--task-border, #007aff);
+    outline-offset: -1px;
     z-index: 100 !important;
 }
 
-html.dark .task-block.is-selected {
-    box-shadow: 0 0 0 2px #ffffff, 0 8px 16px rgba(0, 0, 0, 0.5);
-    z-index: 100 !important;
+html.dark .calendar-week-view {
+    --week-task-surface: #1e1e1e;
+}
+
+.calendar-week-view .task-block,
+html.dark .calendar-week-view .task-block {
+    left: 2px;
+    border-radius: 4px;
+    border-left-width: 3px !important;
+    border-color: transparent;
+    background: color-mix(in srgb, var(--task-border, #007aff) var(--week-task-tint, 10%), var(--week-task-surface, #fff)) !important;
+    box-shadow: none;
+}
+
+.calendar-week-view .task-block:hover {
+    --week-task-tint: 15%;
 }
 
 .resize-handle {
@@ -261,19 +340,7 @@ html.dark .task-block.is-selected {
     opacity: 1;
 }
 
-@keyframes flash-highlight {
-    0%,
-    100% {
-        box-shadow: 0 0 0 0 rgba(250, 204, 21, 0);
-    }
-
-    50% {
-        box-shadow: 0 0 0 4px rgba(250, 204, 21, 0.6);
-    }
-}
-
 .is-flashing {
-    animation: flash-highlight 1.2s ease-in-out infinite;
     z-index: 110 !important;
 }
 
@@ -346,6 +413,11 @@ html.dark .task-block.is-ghost {
     align-items: center;
     justify-content: center;
 }
+
+/* These dialogs can open from another modal, including the MIDI import panel. */
+.modal-overlay--loading { z-index: 22500; }
+.modal-overlay--input { z-index: 23000; }
+.modal-overlay--confirm { z-index: 24000; }
 
 .modal-window {
     background: rgba(255, 255, 255, 0.9);
@@ -710,6 +782,12 @@ html.dark .settings-item-input {
     z-index: 9999 !important;
     animation: menu-slide-in 160ms var(--motion-ease);
     transform: translate3d(0, 0, 0);
+}
+
+.sidebar-task-filter-menu {
+    max-width: 18rem;
+    margin-top: 4px;
+    overflow: hidden;
 }
 
 .menu-shortcuts-dropdown {
@@ -1174,7 +1252,7 @@ input[type=range].custom-slider::-webkit-slider-thumb {
 
 .ratio-detail-popover {
     position: fixed;
-    z-index: 6500;
+    z-index: 800;
     width: min(288px, calc(100vw - 16px));
     background: #fff;
     color: #111827;

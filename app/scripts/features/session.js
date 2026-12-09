@@ -1,6 +1,7 @@
 import { deleteSessionData } from '../utils/delete-session.js';
 import { withLoadingDialog } from '../services/loading-dialog.js';
 import { computed } from 'vue';
+import { isWorkflowWriteBlocked } from '../utils/workflow-migration.js';
 
 export function registerSessionFeature(context) {
   const { refs, state, utils, actions } = context;
@@ -35,9 +36,10 @@ export function registerSessionFeature(context) {
   };
 
   const handleSessionAction = (action) => {
+    if (isWorkflowWriteBlocked(settings)) return;
     if (action === 'new') {
       openInputModal('新建日程', '', '请输入日程名称 (例如: 2026 春季录音)', (name) => {
-        if (name) {
+        if (name && !isWorkflowWriteBlocked(settings)) {
           const newId = generateUniqueId('S');
           settings.sessions.push({ id: newId, name });
           cancelPendingTrackSave();
@@ -48,7 +50,7 @@ export function registerSessionFeature(context) {
     } else if (action === 'rename') {
       const current = settings.sessions.find((session) => session.id === currentSessionId.value);
       openInputModal('重命名日程', current.name, '请输入新名称', (name) => {
-        if (name) {
+        if (name && !isWorkflowWriteBlocked(settings) && settings.sessions.includes(current)) {
           current.name = name;
           pushHistory();
         }
@@ -64,7 +66,7 @@ export function registerSessionFeature(context) {
         '删除日程',
         '确定删除当前日程及其中全部任务、排期和工作记录？仅该日程使用的项目也会删除；跨日程共用的项目、人员和乐器保留。可撤销。',
         () => {
-          if (!settings.sessions.some(session => session.id === deletingSessionId) || settings.sessions.length <= 1) return;
+          if (isWorkflowWriteBlocked(settings) || !settings.sessions.some(session => session.id === deletingSessionId) || settings.sessions.length <= 1) return;
           cancelPendingTrackSave();
           pushHistory();
           const result = deleteSessionData(settings, itemPool.value, scheduledTasks.value, deletingSessionId);

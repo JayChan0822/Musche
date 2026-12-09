@@ -1,5 +1,7 @@
 export function createRootShellState({
     reactive,
+    workspaceLocked = () => false,
+    showWorkspaceRecovery = () => false,
     appHeader,
     appSidebar,
     appMainContent,
@@ -12,7 +14,7 @@ export function createRootShellState({
     appUniversalModalsShell,
     appPickerModalsShell,
     appExportCreditModalsShell,
-    appMidiCsvImportModalsShell,
+    appMidiModalsShell,
     appMetadataInfoModalsShell,
 }) {
     if (typeof reactive !== 'function') {
@@ -20,6 +22,8 @@ export function createRootShellState({
     }
 
     const appRootShell = reactive({
+        workspaceLocked,
+        showWorkspaceRecovery,
         appHeader,
         appSidebar,
         appMainContent,
@@ -28,6 +32,7 @@ export function createRootShellState({
     });
 
     const appRootOverlaysShell = reactive({
+        workspaceLocked,
         appStandaloneOverlaysShell,
         appTaskActionModalsShell,
         appAccountModalsShell,
@@ -35,7 +40,7 @@ export function createRootShellState({
         appUniversalModalsShell,
         appPickerModalsShell,
         appExportCreditModalsShell,
-        appMidiCsvImportModalsShell,
+        appMidiModalsShell,
         appMetadataInfoModalsShell,
     });
 

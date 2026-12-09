@@ -181,7 +181,6 @@ export const trackListDragFeature = readFixture('app/scripts/features/track-list
 export const taskEditorFeature = readFixture('app/scripts/features/task-editor.js');
 export const sidebarStatsFeature = readFixture('app/scripts/features/sidebar-stats.js');
 export const settingsFeature = readFixture('app/scripts/features/settings.js');
-export const importCsvFeature = readFixture('app/scripts/features/import-csv.js');
 export const importMidiFeature = readFixture('app/scripts/features/import-midi.js');
 export const importDataFeature = readOptionalFixture(importDataFeaturePath);
 export const midiManagerFeature = readFixture('app/scripts/features/midi-manager.js');
@@ -255,11 +254,10 @@ export const appExportCreditModalsShellComponentPath = resolveFixturePath('app/s
 export const appExportCreditModalComponentsPath = resolveFixturePath('app/scripts/components/app-export-credit-modal-components.js');
 export const appExportModalComponentPath = resolveFixturePath('app/scripts/components/app-export-modal.js');
 export const appCreditModalComponentPath = resolveFixturePath('app/scripts/components/app-credit-modal.js');
-export const appMidiCsvImportModalsShellComponentPath = resolveFixturePath('app/scripts/components/app-midi-csv-import-modals-shell.js');
-export const appMidiCsvImportModalComponentsPath = resolveFixturePath('app/scripts/components/app-midi-csv-import-modal-components.js');
+export const appMidiModalsShellComponentPath = resolveFixturePath('app/scripts/components/app-midi-modals-shell.js');
+export const appMidiModalComponentsPath = resolveFixturePath('app/scripts/components/app-midi-modal-components.js');
 export const appMidiManagerModalComponentPath = resolveFixturePath('app/scripts/components/app-midi-manager-modal.js');
 export const appMidiImportModalComponentPath = resolveFixturePath('app/scripts/components/app-midi-import-modal.js');
-export const appCsvImportModalComponentPath = resolveFixturePath('app/scripts/components/app-csv-import-modal.js');
 export const appMetadataInfoModalsShellComponentPath = resolveFixturePath('app/scripts/components/app-metadata-info-modals-shell.js');
 export const appMetadataInfoModalComponentsPath = resolveFixturePath('app/scripts/components/app-metadata-info-modal-components.js');
 export const appProjectInfoModalComponentPath = resolveFixturePath('app/scripts/components/app-project-info-modal.js');
@@ -302,11 +300,10 @@ export const appExportCreditModalsShellComponent = readOptionalFixture(appExport
 export const appExportCreditModalComponents = readOptionalFixture(appExportCreditModalComponentsPath);
 export const appExportModalComponent = readOptionalFixture(appExportModalComponentPath);
 export const appCreditModalComponent = readOptionalFixture(appCreditModalComponentPath);
-export const appMidiCsvImportModalsShellComponent = readOptionalFixture(appMidiCsvImportModalsShellComponentPath);
-export const appMidiCsvImportModalComponents = readOptionalFixture(appMidiCsvImportModalComponentsPath);
+export const appMidiModalsShellComponent = readOptionalFixture(appMidiModalsShellComponentPath);
+export const appMidiModalComponents = readOptionalFixture(appMidiModalComponentsPath);
 export const appMidiManagerModalComponent = readOptionalFixture(appMidiManagerModalComponentPath);
 export const appMidiImportModalComponent = readOptionalFixture(appMidiImportModalComponentPath);
-export const appCsvImportModalComponent = readOptionalFixture(appCsvImportModalComponentPath);
 export const appMetadataInfoModalsShellComponent = readOptionalFixture(appMetadataInfoModalsShellComponentPath);
 export const appMetadataInfoModalComponents = readOptionalFixture(appMetadataInfoModalComponentsPath);
 export const appProjectInfoModalComponent = readOptionalFixture(appProjectInfoModalComponentPath);
@@ -365,8 +362,7 @@ export const shellStateModuleFiles = {
   appExportCreditModalsShell: 'export-credit-modals-shell-state.js',
   appMidiManagerModal: 'midi-manager-modal-shell-state.js',
   appMidiImportModal: 'midi-import-modal-shell-state.js',
-  appCsvImportModal: 'csv-import-modal-shell-state.js',
-  appMidiCsvImportModalsShell: 'midi-csv-import-modals-shell-state.js',
+  appMidiModalsShell: 'midi-modals-shell-state.js',
   appProjectInfoModal: 'project-info-modal-shell-state.js',
   appRecInfoModal: 'rec-info-modal-shell-state.js',
   appMetadataInfoModalsShell: 'metadata-info-modals-shell-state.js',
@@ -703,7 +699,7 @@ export function assertAppRootTemplateSurface() {
   );
   assert.doesNotMatch(
     indexHtml,
-    /<app-(?:standalone-overlays|task-action-modals|account-modals|utility-modals|universal-modals|picker-modals|export-credit-modals|midi-csv-import-modals|metadata-info-modals)-shell\b/,
+    /<app-(?:standalone-overlays|task-action-modals|account-modals|utility-modals|universal-modals|picker-modals|export-credit-modals|midi-modals|metadata-info-modals)-shell\b/,
     'index.html should expose overlay groups only through app-root-overlays-shell',
   );
 }
@@ -711,7 +707,7 @@ export function assertAppRootTemplateSurface() {
 export function assertRootShellStateBoundary({ createRootShellState, vueReactive }) {
   assert.match(
     rootShellStateModule,
-    /export function createRootShellState\(\{\s*reactive,\s*appHeader,\s*appSidebar,\s*appMainContent,\s*appMobileControls,\s*appResourceLibrary,\s*appStandaloneOverlaysShell,\s*appTaskActionModalsShell,\s*appAccountModalsShell,\s*appUtilityModalsShell,\s*appUniversalModalsShell,\s*appPickerModalsShell,\s*appExportCreditModalsShell,\s*appMidiCsvImportModalsShell,\s*appMetadataInfoModalsShell,?\s*\}\)\s*\{[\s\S]*const appRootShell\s*=\s*reactive\(\{[\s\S]*appHeader[\s\S]*appSidebar[\s\S]*appMainContent[\s\S]*appMobileControls[\s\S]*\}\);[\s\S]*const appRootOverlaysShell\s*=\s*reactive\(\{[\s\S]*appStandaloneOverlaysShell[\s\S]*appTaskActionModalsShell[\s\S]*appAccountModalsShell[\s\S]*appUtilityModalsShell[\s\S]*appUniversalModalsShell[\s\S]*appPickerModalsShell[\s\S]*appExportCreditModalsShell[\s\S]*appMidiCsvImportModalsShell[\s\S]*appMetadataInfoModalsShell[\s\S]*\}\);[\s\S]*return\s*\{[\s\S]*appRootShell[\s\S]*appRootOverlaysShell[\s\S]*\};[\s\S]*\}/,
+    /export function createRootShellState\(\{\s*reactive,\s*workspaceLocked\s*=\s*\(\)\s*=>\s*false,\s*showWorkspaceRecovery\s*=\s*\(\)\s*=>\s*false,\s*appHeader,\s*appSidebar,\s*appMainContent,\s*appMobileControls,\s*appResourceLibrary,\s*appStandaloneOverlaysShell,\s*appTaskActionModalsShell,\s*appAccountModalsShell,\s*appUtilityModalsShell,\s*appUniversalModalsShell,\s*appPickerModalsShell,\s*appExportCreditModalsShell,\s*appMidiModalsShell,\s*appMetadataInfoModalsShell,?\s*\}\)\s*\{[\s\S]*const appRootShell\s*=\s*reactive\(\{[\s\S]*appHeader[\s\S]*appSidebar[\s\S]*appMainContent[\s\S]*appMobileControls[\s\S]*\}\);[\s\S]*const appRootOverlaysShell\s*=\s*reactive\(\{[\s\S]*appStandaloneOverlaysShell[\s\S]*appTaskActionModalsShell[\s\S]*appAccountModalsShell[\s\S]*appUtilityModalsShell[\s\S]*appUniversalModalsShell[\s\S]*appPickerModalsShell[\s\S]*appExportCreditModalsShell[\s\S]*appMidiModalsShell[\s\S]*appMetadataInfoModalsShell[\s\S]*\}\);[\s\S]*return\s*\{[\s\S]*appRootShell[\s\S]*appRootOverlaysShell[\s\S]*\};[\s\S]*\}/,
     'root-shell-state module must own the two top-level root shell ctx wrappers',
   );
 
@@ -729,14 +725,14 @@ export function assertRootShellStateBoundary({ createRootShellState, vueReactive
     appUniversalModalsShell: { name: 'universal' },
     appPickerModalsShell: { name: 'picker' },
     appExportCreditModalsShell: { name: 'export-credit' },
-    appMidiCsvImportModalsShell: { name: 'midi-csv-import' },
+    appMidiModalsShell: { name: 'midi' },
     appMetadataInfoModalsShell: { name: 'metadata-info' },
   };
   const rootShellStateA = createRootShellState(rootShellInputs);
   const rootShellStateB = createRootShellState(rootShellInputs);
   assert.deepEqual(
     Object.keys(rootShellStateA.appRootShell),
-    ['appHeader', 'appSidebar', 'appMainContent', 'appMobileControls', 'appResourceLibrary'],
+    ['workspaceLocked', 'showWorkspaceRecovery', 'appHeader', 'appSidebar', 'appMainContent', 'appMobileControls', 'appResourceLibrary'],
     'root shell state must expose only the main root shell ctx group',
   );
   assert.deepEqual(rootShellStateA.appRootShell.appHeader, rootShellInputs.appHeader, 'root shell state must preserve the app header ctx value');
@@ -747,6 +743,7 @@ export function assertRootShellStateBoundary({ createRootShellState, vueReactive
   assert.deepEqual(
     Object.keys(rootShellStateA.appRootOverlaysShell),
     [
+      'workspaceLocked',
       'appStandaloneOverlaysShell',
       'appTaskActionModalsShell',
       'appAccountModalsShell',
@@ -754,7 +751,7 @@ export function assertRootShellStateBoundary({ createRootShellState, vueReactive
       'appUniversalModalsShell',
       'appPickerModalsShell',
       'appExportCreditModalsShell',
-      'appMidiCsvImportModalsShell',
+      'appMidiModalsShell',
       'appMetadataInfoModalsShell',
     ],
     'root shell state must expose only the overlay shell ctx group',
@@ -1345,14 +1342,13 @@ export function assertRootImportDataStateFactoryRegistry() {
 export function assertImportDataStateBoundary({ createImportDataState, vueComputed, vueReactive, vueShallowRef }) {
   assert.match(
     importDataStateModule,
-    /export function createImportDataState\(\{\s*computed,\s*reactive,\s*shallowRef\s*\}\)\s*\{[\s\S]*const importDataFeatureRef\s*=\s*shallowRef\(null\);[\s\S]*const forward\s*=\s*\(key, fallback\)\s*=>\s*computed\(\(\)\s*=>\s*importDataFeatureRef\.value\?\.\[key\]\?\.value\s*\?\?\s*fallback\);[\s\S]*return\s*\{[\s\S]*importDataFeatureRef,[\s\S]*groupedCsvData,[\s\S]*availableInstrumentGroups,[\s\S]*midiGroupData,[\s\S]*currentMidiDisplayList,[\s\S]*filteredImportOptions,[\s\S]*midiGroupExpanded,[\s\S]*\};[\s\S]*\}/,
+    /export function createImportDataState\(\{\s*computed,\s*reactive,\s*shallowRef\s*\}\)\s*\{[\s\S]*const importDataFeatureRef\s*=\s*shallowRef\(null\);[\s\S]*const forward\s*=\s*\(key, fallback\)\s*=>\s*computed\(\(\)\s*=>\s*importDataFeatureRef\.value\?\.\[key\]\?\.value\s*\?\?\s*fallback\);[\s\S]*return\s*\{[\s\S]*importDataFeatureRef,[\s\S]*availableInstrumentGroups,[\s\S]*midiGroupData,[\s\S]*currentMidiDisplayList,[\s\S]*filteredImportOptions,[\s\S]*midiGroupExpanded,[\s\S]*\};[\s\S]*\}/,
     'import-data-state module must own stable forwarding placeholders for the lazy import-data feature',
   );
 
   const vuePrimitives = { computed: vueComputed, reactive: vueReactive, shallowRef: vueShallowRef };
   const importDataStateA = createImportDataState(vuePrimitives);
   const importDataStateB = createImportDataState(vuePrimitives);
-  assert.deepEqual(importDataStateA.groupedCsvData.value, [], 'import-data state must default grouped CSV data to an empty computed list');
   assert.deepEqual(importDataStateA.availableInstrumentGroups.value, [], 'import-data state must default available instrument groups to an empty computed list');
   assert.deepEqual(importDataStateA.midiGroupData.value, [], 'import-data state must default MIDI group data to an empty computed list');
   assert.deepEqual(importDataStateA.currentMidiDisplayList.value, [], 'import-data state must default MIDI display list to an empty computed list');
@@ -1360,25 +1356,23 @@ export function assertImportDataStateBoundary({ createImportDataState, vueComput
   assert.equal(importDataStateA.midiGroupExpanded.has('group-1'), false, 'import-data state must default the expanded MIDI group lookup to false');
 
   // 懒加载回填后，占位对象身份不变，但必须转发到 feature 的真实派生量
-  const groupedCsvDataPlaceholder = importDataStateA.groupedCsvData;
+  const instrumentGroupsPlaceholder = importDataStateA.availableInstrumentGroups;
   const midiGroupExpandedPlaceholder = importDataStateA.midiGroupExpanded;
   importDataStateA.importDataFeatureRef.value = {
-    groupedCsvData: vueComputed(() => [{ projectName: 'Project A', rows: [] }]),
     availableInstrumentGroups: vueComputed(() => ['Strings']),
     midiGroupData: vueComputed(() => [{ id: 'group-1' }]),
     currentMidiDisplayList: vueComputed(() => [{ id: 'track-1' }]),
     filteredImportOptions: vueComputed(() => [{ id: 'inst-1' }]),
     midiGroupExpanded: vueReactive(new Set(['group-1'])),
   };
-  assert.equal(importDataStateA.groupedCsvData, groupedCsvDataPlaceholder, 'import-data placeholders must keep a stable identity across lazy loading');
+  assert.equal(importDataStateA.availableInstrumentGroups, instrumentGroupsPlaceholder, 'instrument groups keep their identity across lazy loading');
   assert.equal(importDataStateA.midiGroupExpanded, midiGroupExpandedPlaceholder, 'the expanded MIDI group shell must keep a stable identity across lazy loading');
-  assert.deepEqual(importDataStateA.groupedCsvData.value, [{ projectName: 'Project A', rows: [] }], 'import-data state must forward grouped CSV data once the feature loads');
   assert.deepEqual(importDataStateA.availableInstrumentGroups.value, ['Strings'], 'import-data state must forward available instrument groups once the feature loads');
   assert.deepEqual(importDataStateA.midiGroupData.value, [{ id: 'group-1' }], 'import-data state must forward MIDI group data once the feature loads');
   assert.deepEqual(importDataStateA.currentMidiDisplayList.value, [{ id: 'track-1' }], 'import-data state must forward the MIDI display list once the feature loads');
   assert.deepEqual(importDataStateA.filteredImportOptions.value, [{ id: 'inst-1' }], 'import-data state must forward filtered import options once the feature loads');
   assert.equal(importDataStateA.midiGroupExpanded.has('group-1'), true, 'import-data state must forward the expanded MIDI group lookup once the feature loads');
-  assert.deepEqual(importDataStateB.groupedCsvData.value, [], 'createImportDataState must return an independent forwarding graph per app instance');
+  assert.deepEqual(importDataStateB.availableInstrumentGroups.value, [], 'createImportDataState must return an independent forwarding graph per app instance');
   assert.notEqual(
     importDataStateA.midiGroupExpanded,
     importDataStateB.midiGroupExpanded,
@@ -1402,12 +1396,12 @@ export function assertImportDataStateBoundary({ createImportDataState, vueComput
   assertRootImportDataStateFactoryRegistry();
   assert.match(
     appScript,
-    /const\s+\{\s*importDataFeatureRef,\s*groupedCsvData,\s*availableInstrumentGroups,\s*midiGroupData,\s*currentMidiDisplayList,\s*filteredImportOptions,\s*midiGroupExpanded,\s*\}\s*=\s*createRootImportDataState\(\)/,
+    /const\s+\{\s*importDataFeatureRef,\s*availableInstrumentGroups,\s*midiGroupData,\s*currentMidiDisplayList,\s*filteredImportOptions,\s*midiGroupExpanded,\s*\}\s*=\s*createRootImportDataState\(\)/,
     'app.js must create import-data forwarding state through the bound import-data state factory',
   );
   assert.doesNotMatch(
     appScript,
-    /let groupedCsvData\s*=\s*computed\(\(\)\s*=>\s*\[\]\);[\s\S]*let isAllSelected\s*=\s*computed\(\(\)\s*=>\s*false\);[\s\S]*let availableInstrumentGroups\s*=\s*computed\(\(\)\s*=>\s*\[\]\);[\s\S]*let midiGroupExpanded\s*=\s*reactive\(new Set\(\)\);/,
+    /let availableInstrumentGroups\s*=\s*computed\(\(\)\s*=>\s*\[\]\);[\s\S]*let midiGroupExpanded\s*=\s*reactive\(new Set\(\)\);/,
     'app.js should not own import-data fallback computed defaults after import-data-state extraction',
   );
   assert.match(
@@ -1417,7 +1411,7 @@ export function assertImportDataStateBoundary({ createImportDataState, vueComput
   );
   assert.doesNotMatch(
     appScript,
-    /\n\s*groupedCsvData\s*=\s*feature\.groupedCsvData;/,
+    /\n\s*midiGroupData\s*=\s*feature\.midiGroupData;/,
     'app.js must not rebind import-data aliases after load: the root ctx is already bound to the placeholders',
   );
 }

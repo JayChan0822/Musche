@@ -1,4 +1,6 @@
 import { recordingInfoNames, RECORDING_INFO_SEPARATOR } from '../utils/recording-info-names.js';
+import { hasStableScheduleLinks, isWorkPartAllocatedTo } from '../utils/stable-schedule.js';
+import { itemMatchesSchedule } from '../utils/schedule-context.js';
 
 export function registerCreditsFeature(context) {
   const { refs, state, utils, actions } = context;
@@ -143,21 +145,15 @@ export function registerCreditsFeature(context) {
     };
 
     sessionTasks.forEach((task) => {
-      const currentTaskProjectIds = new Set();
-      if (task.projectId) {
-        currentTaskProjectIds.add(task.projectId);
-      } else {
-        if (task.musicianId) {
-          sessionItems
-            .filter((item) => item.musicianId === task.musicianId)
-            .forEach((item) => item.projectId && currentTaskProjectIds.add(item.projectId));
-        }
-        if (task.instrumentId) {
-          sessionItems
-            .filter((item) => item.instrumentId === task.instrumentId)
-            .forEach((item) => item.projectId && currentTaskProjectIds.add(item.projectId));
-        }
-      }
+      if (task.isCalendarEvent) return;
+      const relatedItems = sessionItems.filter(item => {
+        if (hasStableScheduleLinks(settings)) return isWorkPartAllocatedTo(settings, item, task);
+        if (task.templateId) return task.templateId === item.id;
+        if (task.musicianId || task.editorId || task.projectId) return itemMatchesSchedule(item, task);
+        return task.instrumentId && task.instrumentId === item.instrumentId;
+      });
+      const currentTaskProjectIds = new Set(relatedItems.map(item => item.projectId).filter(Boolean));
+      if (!currentTaskProjectIds.size && task.projectId) currentTaskProjectIds.add(task.projectId);
 
       if (task.editInfo) {
         const editorName = task.editInfo.engineer || task.editInfo.EditEngineer;
@@ -172,11 +168,6 @@ export function registerCreditsFeature(context) {
       const info = task.recordingInfo;
       if (!info) return;
 
-      const relatedItems = sessionItems.filter((item) => {
-        if (task.musicianId) return item.musicianId === task.musicianId;
-        if (task.instrumentId) return item.instrumentId === task.instrumentId;
-        return false;
-      });
       const isOrchTask = relatedItems.length > 0
         ? relatedItems.some((item) => (
           !!getOrchCategory(getNameById(item.instrumentId, 'instrument'), getNameById(item.musicianId, 'musician'))

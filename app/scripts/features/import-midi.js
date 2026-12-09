@@ -1,4 +1,5 @@
 import { computed, reactive } from 'vue';
+import { commitWorkspaceChange } from '../domain/workspace-command.js';
 
 const instrumentLibrary = {
   Brass: [
@@ -35,6 +36,7 @@ export function registerImportMidiFeature(context) {
   const {
     settings,
     managingProject,
+    currentSessionId,
     showMidiImportModal,
     midiImportData,
     midiBpm,
@@ -67,6 +69,11 @@ export function registerImportMidiFeature(context) {
   } = actions;
 
   const midiGroupExpanded = reactive(new Set());
+  let latestRead = 0;
+  let previewProject;
+  let previewRead;
+  let previewState;
+  const readPreviewState = project => JSON.stringify([currentSessionId?.value, project, settings.instruments]);
 
   const toggleMidiGroupExpand = (groupName) => {
     if (midiGroupExpanded.has(groupName)) {
@@ -144,7 +151,7 @@ export function registerImportMidiFeature(context) {
   });
 
   const midiGroupData = computed(() => {
-    const groupsMap = {};
+    const groupsMap = Object.create(null);
 
     midiImportData.value.forEach((track) => {
       const groupName = track.group && track.group.trim() !== '' ? track.group : 'Unassigned';
@@ -307,9 +314,6 @@ export function registerImportMidiFeature(context) {
     if (!managingProject.value) {
       if (settings.projects.length > 0) {
         managingProject.value = settings.projects[0];
-        if (!managingProject.value.midiData) {
-          managingProject.value.midiData = {};
-        }
       } else {
         openAlertModal('无法导入', '请先至少创建一个项目 (Project) 后再导入 MIDI。');
         event.target.value = '';
@@ -322,6 +326,11 @@ export function registerImportMidiFeature(context) {
   }
 
   function processMidiFile(file) {
+    const request = ++latestRead;
+    const project = managingProject.value;
+    const readState = readPreviewState(project);
+    const isCurrent = () => request === latestRead && managingProject.value === project && readPreviewState(project) === readState &&
+      (!settings.projects || settings.projects.includes(project));
     const matchName = (name) => normalizeForMatch(String(name || '')
       .normalize('NFKC')
       .replace(/[()[\]{}]/g, ' ')
@@ -369,10 +378,11 @@ export function registerImportMidiFeature(context) {
     };
 
     const reader = new FileReader();
-    reader.readAsBinaryString(file);
     reader.onload = async (loadEvent) => {
       try {
+        if (!isCurrent()) return;
         const midiSmf = await loadMidiSmf();
+        if (!isCurrent()) return;
         if (typeof midiSmf !== 'function') {
           openAlertModal('库丢失', 'JZZ MIDI 库未加载，请检查网络。');
           return;
@@ -390,7 +400,7 @@ export function registerImportMidiFeature(context) {
         midiBpm.value = Math.round(60000000 / firstTempo.mpb);
         midiTimeSig.value = timeSigs[0].timeSignature;
 
-        const mergedMap = {};
+        const mergedMap = Object.create(null);
 
         smf.forEach((track, index) => {
           let rawName = '';
@@ -473,13 +483,18 @@ export function registerImportMidiFeature(context) {
           return;
         }
 
+        previewProject = project;
+        previewRead = request;
+        previewState = readState;
         midiImportData.value = processedTracks;
         showMidiImportModal.value = true;
       } catch (error) {
+        if (!isCurrent()) return;
         console.error('JZZ Parse Error:', error);
         openAlertModal('解析错误', `文件解析失败: ${error.message}`);
       }
     };
+    reader.readAsBinaryString(file);
   }
 
   function onImportInstChange(track) {
@@ -503,20 +518,38 @@ export function registerImportMidiFeature(context) {
       return;
     }
 
-    if (!managingProject.value.midiData) managingProject.value.midiData = {};
+    const project = managingProject.value;
+    if ((previewProject && (previewProject !== project || previewRead !== latestRead || previewState !== readPreviewState(project))) ||
+        (settings.projects && !settings.projects.includes(project))) {
+      openAlertModal('项目已变化', '请在当前项目中重新选择 MIDI 文件。');
+      return;
+    }
 
-    let count = 0;
     const sourceList = midiViewMode.value === 'groups' ? midiGroupData.value : midiImportData.value;
-    const tempMap = {};
+    const catalog = { instruments: settings.instruments, projects: settings.projects || [project] };
+    const result = commitWorkspaceChange({ settings: catalog },
+      ({ settings }) => applyMidiRows(settings, project.id, sourceList), { pushHistory, openAlertModal });
+    if (!result.ok) return;
+    const count = result.value;
+    if (previewProject) previewState = readPreviewState(project);
+    showMidiImportModal.value = false;
+    openAlertModal('导入成功', `已导入 ${count} 条轨道数据 (支持分部)。`);
+  }
+
+  function applyMidiRows(settings, projectId, sourceList) {
+    const project = settings.projects.find(project => project.id === projectId);
+    let count = 0;
+    const tempMap = Object.create(null);
 
     sourceList.forEach((row) => {
-      if (!row.selected) return;
+      if (!row.selected || !(row.quantizedDuration > 0)) return;
 
-      let targetInstrumentId = row.instrumentId;
+      let targetInstrumentId = settings.instruments.some(instrument => instrument.id === row.instrumentId) ? row.instrumentId : '';
 
       if (!targetInstrumentId && row.createNew) {
         const rawFinalName = row.name !== row.originalName ? row.name : row.suggestedInstName || row.name;
         const finalName = rawFinalName.trim();
+        if (!finalName) return;
         const normalizedFinalName = normalizeForMatch(finalName);
         const existing = settings.instruments.find((item) => normalizeForMatch(item.name) === normalizedFinalName);
 
@@ -547,21 +580,35 @@ export function registerImportMidiFeature(context) {
 
     if (count === 0) {
       openAlertModal('提示', '请至少选择一条可导入的 MIDI 轨道。');
-      return;
+      return false;
     }
 
+    project.midiData ||= {};
     Object.entries(tempMap).forEach(([instId, items]) => {
       items.sort((a, b) => a._sortIndex - b._sortIndex);
-      managingProject.value.midiData[instId] = items.map((item) => ({
-        name: item.name,
-        duration: item.duration,
-        order: item._sortIndex,
-      }));
+      const saved = project.midiData[instId];
+      const parts = Array.isArray(saved) ? [...saved] : [];
+      if (!Array.isArray(saved) && saved) {
+        const name = settings.instruments.find(instrument => instrument.id === instId)?.name || '';
+        parts.push({ name, duration: saved });
+      }
+      const previousCount = parts.length;
+      const updated = new Set();
+      for (const item of items) {
+        const matches = (part, index) => index < previousCount && !updated.has(index) && part.name === item.name;
+        const sameOrder = parts.findIndex((part, index) => matches(part, index) && part.order === item._sortIndex);
+        const index = sameOrder >= 0 ? sameOrder : parts.findIndex(matches);
+        const part = { name: item.name, duration: item.duration, order: parts[index]?.order ?? item._sortIndex };
+        if (index < 0) parts.push(part);
+        else {
+          parts[index] = part;
+          updated.add(index);
+        }
+      }
+      project.midiData[instId] = parts.sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER));
     });
 
-    pushHistory();
-    showMidiImportModal.value = false;
-    openAlertModal('导入成功', `已导入 ${count} 条轨道数据 (支持分部)。`);
+    return count;
   }
 
   return {

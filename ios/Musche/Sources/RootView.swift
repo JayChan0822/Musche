@@ -6,6 +6,7 @@ import MuscheCore
 struct RootView: View {
     @State private var model = AppModel()
     @State private var tab = Tab.calendar
+    @State private var signOutError: String?
     /// 任务池里点「定位」时写进来：切到日历页并直接打开那一天
     @State private var focusDate: String?
 
@@ -13,7 +14,25 @@ struct RootView: View {
 
     var body: some View {
         Group {
-            if model.isSignedIn {
+            if !model.isSignedIn {
+                AuthView(model: model)
+            } else if !model.hasLoadedFromCloud {
+                if let error = model.workspaceReadError {
+                    ContentUnavailableView {
+                        Label("无法打开云端工作区", systemImage: "exclamationmark.icloud")
+                    } description: {
+                        Text(signOutError ?? error)
+                    } actions: {
+                        Button("重试") {
+                            signOutError = nil
+                            Task { _ = try? await model.syncFromCloud() }
+                        }
+                        Button("退出登录") { Task { await signOut() } }
+                    }
+                } else {
+                    ProgressView("正在读取云端工作区")
+                }
+            } else {
                 ZStack {
                     AppBackground()
                     TabView(selection: $tab) {
@@ -34,12 +53,19 @@ struct RootView: View {
                     }
                     .tint(Theme.accent)
                 }
-            } else {
-                AuthView(model: model)
             }
         }
         .task {
             await model.restoreSession()
+        }
+    }
+
+    private func signOut() async {
+        signOutError = nil
+        do {
+            try await model.signOut()
+        } catch {
+            signOutError = error.localizedDescription
         }
     }
 }

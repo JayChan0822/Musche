@@ -26,6 +26,7 @@ function createFeature(overrides = {}) {
     currentSessionId = 'S_DEFAULT',
     showTrackList = false,
     trackListData = null,
+    settings,
     actions = {},
   } = overrides;
 
@@ -43,6 +44,7 @@ function createFeature(overrides = {}) {
   };
 
   return registerSplitTaskFeature({
+    state: { settings },
     refs: {
       showSplitModal: ref(false),
       itemPool: ref(itemPool),
@@ -131,6 +133,23 @@ test('syncFamilySharedIdentity propagates project/instrument/musician changes ac
   assert.equal(b.instrumentId, 'I1', 'unspecified fields should stay');
   assert.equal(scheduled.projectId, 'P2', 'scheduled task identity should follow too');
   assert.equal(scheduled.musicianId, 'M2');
+});
+
+test('changing a split family instrument updates generated titles and retains named tracks', () => {
+  const edited = { id: 'A', instrumentId: 'I2', name: 'Flute 2', instrumentNameSuffix: ' 2' };
+  const sibling = { id: 'B', instrumentId: 'I1', name: 'Opening Cue' };
+  setItemSplitState(sibling, 'musician', { splitFromId: 'A' });
+  const scheduled = { templateId: 'B', instrumentId: 'I1' };
+  const feature = createFeature({
+    itemPool: [edited, sibling], scheduledTasks: [scheduled],
+    settings: { instruments: [{ id: 'I1', name: 'Flute' }, { id: 'I2', name: 'Oboe' }] },
+  });
+  feature.syncFamilySharedIdentity(edited, { instrumentId: 'I2', previousInstrumentId: 'I1' });
+
+  assert.equal(edited.name, 'Oboe 2');
+  assert.equal(sibling.name, 'Opening Cue');
+  assert.equal(sibling.instrumentId, 'I2');
+  assert.equal(scheduled.instrumentId, 'I2');
 });
 
 test('syncFamilyOrchestration copies the new orchestration to all family members', () => {
@@ -302,4 +321,41 @@ test('openSplitSlider rejects items without a usable total duration without open
   assert.deepEqual(alerts, ['无法拆分'], 'zero total duration should be unsplittable via the slider entry too');
   assert.equal(feature.splitState.task, null, 'split modal should stay closed');
   assert.equal(syncCalls, 0, 'guard must return before syncItemForView runs');
+});
+
+test('editing an assignee updates the existing booking and keeps its allocation and history', async () => {
+  const { appendWorkLog, ensureWorkflowLedger, getPartAllocation, linkWorkPart } = await import('../app/scripts/utils/workflow-ledger.js');
+  const settings = { instruments: [] };
+  const item = { id: 'T', musicianId: 'A' };
+  const scheduledTasks = [
+    { scheduleId: 'OLD', stage: 'rec', musicianId: 'A', date: '2026-11-24', startTime: '10:00', estDuration: '01:00:00' },
+    { scheduleId: 'NEW', stage: 'rec', musicianId: 'B' },
+  ];
+  ensureWorkflowLedger(settings, [item], scheduledTasks);
+  linkWorkPart(settings, item, 'rec', 'OLD');
+  const originalLog = appendWorkLog(settings, item, 'rec', { actualDuration: '00:30:00' });
+  const feature = createFeature({ settings, itemPool: [item], scheduledTasks });
+  feature.syncFamilySharedIdentity(item, { musicianId: 'B' });
+  assert.equal(item.musicianId, 'B');
+  assert.equal(getPartAllocation(settings, item, 'rec').scheduleId, 'OLD');
+  assert.deepEqual(scheduledTasks[0], { scheduleId: 'OLD', stage: 'rec', musicianId: 'B', date: '2026-11-24', startTime: '10:00', estDuration: '01:00:00' });
+  assert.equal(originalLog.assigneeId, 'A');
+  assert.equal(originalLog.scheduleId, 'OLD');
+  feature.syncFamilySharedIdentity(item, { musicianId: 'C' });
+  assert.equal(getPartAllocation(settings, item, 'rec').scheduleId, 'OLD');
+  assert.equal(scheduledTasks[0].musicianId, 'C');
+  assert.equal(scheduledTasks[1].musicianId, 'B');
+});
+
+test('editing one task cannot silently reassign a shared booking', async () => {
+  const { ensureWorkflowLedger, linkWorkPart } = await import('../app/scripts/utils/workflow-ledger.js');
+  const settings = {};
+  const itemPool = [{ id: 'T', musicianId: 'A' }, { id: 'OTHER', musicianId: 'A' }];
+  const scheduledTasks = [{ scheduleId: 'SHARED', stage: 'rec', musicianId: 'A' }];
+  ensureWorkflowLedger(settings, itemPool, scheduledTasks);
+  for (const item of itemPool) linkWorkPart(settings, item, 'rec', 'SHARED');
+  const feature = createFeature({ settings, itemPool, scheduledTasks });
+  const before = structuredClone({ settings, itemPool, scheduledTasks });
+  assert.throws(() => feature.syncFamilySharedIdentity(itemPool[0], { musicianId: 'B' }), /合用一个排期/);
+  assert.deepEqual({ settings, itemPool, scheduledTasks }, before);
 });

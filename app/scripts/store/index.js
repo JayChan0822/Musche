@@ -1,4 +1,4 @@
-import { computed, reactive, ref } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 
 export function createMuscheStore(storageService) {
   const getItem = typeof storageService?.getItem === 'function'
@@ -28,6 +28,18 @@ export function createMuscheStore(storageService) {
   const showMetadataManager = ref(false);
   const showEditor = ref(false);
   const showTrackList = ref(false);
+  const isDesktopApp = ref(Boolean(window.__TAURI_INTERNALS__));
+  const trackListPinned = ref(isDesktopApp.value && getItem('musche_desktop_track_list_pinned') === 'true');
+  const trackListInteracting = ref(false);
+  if (isDesktopApp.value) {
+    watch(trackListPinned, (pinned) => {
+      try {
+        storageService?.setItem?.('musche_desktop_track_list_pinned', String(pinned));
+      } catch {
+        // Keep the current layout if the WebView's storage is unavailable.
+      }
+    });
+  }
   const trackListData = ref({ name: '', items: [] });
   const editingItem = ref({});
   const editingSource = ref('');
@@ -58,7 +70,6 @@ export function createMuscheStore(storageService) {
   const localDataVersion = ref(0);
   const isBootstrappingData = ref(false);
   const showSplitModal = ref(false);
-  const csvImportMode = ref('tasks');
   const showCreditModal = ref(false);
   const generatedCreditText = ref('');
   const visibleTopDate = ref(new Date());
@@ -67,18 +78,6 @@ export function createMuscheStore(storageService) {
   const showMidiManager = ref(false);
   const managingProject = ref(null);
   const showMidiImportModal = ref(false);
-  const showCsvImportModal = ref(false);
-  const csvImportData = ref([]);
-  const csvColumnMap = reactive({});
-  const csvImportConfig = reactive({
-    importTypes: {
-      tasks: true,
-      time: true,
-      orch: true,
-    },
-    nameStrategy: 'merge',
-    showSkipRows: true,
-  });
   const midiImportData = ref([]);
   const midiBpm = ref(120);
   const midiTempoMap = ref(null);
@@ -96,11 +95,6 @@ export function createMuscheStore(storageService) {
   const lastTrackSearchQuery = ref('');
   const lastHighlightedTrackId = ref(null);
   const searchHighlightTimer = ref(null);
-  const rawCsvRows = ref([]);
-  const csvHeadersMap = ref({});
-  const collapsedProjects = reactive(new Set());
-  const activeImportTab = ref('rec');
-  const csvSearchQuery = ref('');
   const currentSessionId = ref('');
   const activeDropdown = ref(null);
   const showMobileMenu = ref(false);
@@ -174,6 +168,9 @@ export function createMuscheStore(storageService) {
     showMetadataManager,
     showEditor,
     showTrackList,
+    isDesktopApp,
+    trackListPinned,
+    trackListInteracting,
     trackListData,
     editingItem,
     editingSource,
@@ -203,7 +200,6 @@ export function createMuscheStore(storageService) {
     localDataVersion,
     isBootstrappingData,
     showSplitModal,
-    csvImportMode,
     showCreditModal,
     generatedCreditText,
     visibleTopDate,
@@ -212,10 +208,6 @@ export function createMuscheStore(storageService) {
     showMidiManager,
     managingProject,
     showMidiImportModal,
-    showCsvImportModal,
-    csvImportData,
-    csvColumnMap,
-    csvImportConfig,
     midiImportData,
     midiBpm,
     midiTempoMap,
@@ -233,11 +225,6 @@ export function createMuscheStore(storageService) {
     lastTrackSearchQuery,
     lastHighlightedTrackId,
     searchHighlightTimer,
-    rawCsvRows,
-    csvHeadersMap,
-    collapsedProjects,
-    activeImportTab,
-    csvSearchQuery,
     currentSessionId,
     activeDropdown,
     showMobileMenu,

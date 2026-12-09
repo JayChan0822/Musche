@@ -26,6 +26,8 @@ export function wireScheduleFeature(assembly) {
             sidebarTab,
             currentView,
             viewDate,
+            resizing: assembly.refs.resizing,
+            mobileResizeState: assembly.refs.mobileResizeState,
         },
         state: {
             settings,
@@ -42,6 +44,9 @@ export function wireScheduleFeature(assembly) {
             pushHistory: (...args) => assembly.helpers.pushHistory(...args),
 
             getCurrentWeekDays: () => assembly.refs.currentWeekDays.value,
+            getVisibleBookings: () => assembly.refs.filteredScheduledTasks?.value ?? scheduledTasks.value,
+            getScheduleStatus: (task) => assembly.features.sidebarStats.getScheduleStatus(task),
+            openTrackListForTask: (...args) => assembly.features.scheduleInteractions.openTrackListForTask(...args),
         },
     });
 }

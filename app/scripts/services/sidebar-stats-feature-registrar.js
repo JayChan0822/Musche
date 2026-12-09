@@ -12,6 +12,7 @@ export function wireSidebarStatsFeature(assembly) {
         statClickIndexMap,
         isMobile,
         expandedGroups,
+        selectedPoolIds,
     } = assembly.refs;
     const { settings } = assembly.state;
     const { timeUtils, formatUtils } = assembly.utils;
@@ -28,6 +29,7 @@ export function wireSidebarStatsFeature(assembly) {
             statClickIndexMap,
             isMobile,
             expandedGroups,
+            selectedPoolIds,
         },
         state: {
             settings,

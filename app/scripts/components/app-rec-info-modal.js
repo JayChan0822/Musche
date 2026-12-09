@@ -89,7 +89,7 @@ export const AppRecInfoModal = {
 
         <div class="space-y-3">
             <div v-for="field in fields" :key="field.key" :data-rec-info-field="field.key" class="rec-dropdown-wrapper relative"
-                 :class="{'z-20': activeRecDropdown === field.key}">
+                 :class="{'z-40': activeRecDropdown === field.key}">
                 <label :for="'rec-info-' + field.key" class="text-[10px] font-bold opacity-50 uppercase block mb-1 ml-1">
                     {{ prefix }} {{ field.label }}
                 </label>
@@ -117,7 +117,7 @@ export const AppRecInfoModal = {
                        aria-hidden="true" :class="{'rotate-180': activeRecDropdown === field.key}"></i>
 
                     <div v-if="activeRecDropdown === field.key && (availableOptions.length || canCreateOption)"
-                         class="custom-dropdown-menu !z-[13000] !max-h-40">
+                         class="custom-dropdown-menu !max-h-40">
                         <button v-for="item in availableOptions" :key="item.id" type="button" @mousedown.prevent @click="chooseOption(field.key, item, $event)"
                                 class="w-full text-left px-3 py-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-xs font-bold">{{ item.name }}</button>
                         <button v-if="canCreateOption"

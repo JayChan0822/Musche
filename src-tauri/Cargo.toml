@@ -1,0 +1,11 @@
+[package]
+name = "musche-desktop"
+version = "1.0.42"
+description = "Musche desktop app"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "=2.12.7", features = [] }

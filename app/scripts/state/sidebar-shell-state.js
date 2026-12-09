@@ -19,11 +19,13 @@ export const createSidebarShellState = defineShellState('createSidebarShellState
     models: [
         'refs.showMobileTaskInput',
         'refs.sidebarScrollRef',
+        'refs.activeDropdown',
     ],
     values: [
         'refs.dragState.dragElClone',
         'refs.dragState.dragSourceType',
         'refs.expandedStatsIds',
+        'refs.sidebarFilters',
         'helpers.dragEnterPool',
         'helpers.dragLeavePool',
         'helpers.dropToPool',

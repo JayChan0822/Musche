@@ -29,7 +29,7 @@ export function createAppState({ ref, reactive, getWindowWidth = () => globalThi
     weekGridWrapper: ref(null),
     onBeforeLeave: () => {},
     onAfterLeave: () => {},
-    dragState: {
+    dragState: reactive({
       dragElClone: null,
       dragSourceTask: null,
       dragStartDate: null,
@@ -44,6 +44,6 @@ export function createAppState({ ref, reactive, getWindowWidth = () => globalThi
       dragClickOffsetY: 0,
       dragSourceType: 'schedule',
       monthSwitchTimer: null,
-    },
+    }),
   };
 }

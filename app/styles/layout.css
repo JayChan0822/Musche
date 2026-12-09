@@ -50,6 +50,30 @@ html.dark .resource-sidebar {
 }
 
 .resource-sidebar-content { width: 100%; }
+
+.library-group-header {
+    --resting-background: rgb(0 0 0 / 2.5%);
+    --press-background: rgb(0 0 0 / 8%);
+    background-color: var(--resting-background);
+    cursor: pointer;
+    transform-origin: center top;
+}
+
+html.dark .library-group-header {
+    --resting-background: rgb(0 0 0 / 10%);
+    --press-background: rgb(255 255 255 / 7%);
+}
+
+.library-group-header:active:not(:has(input:active)) {
+    background-color: var(--press-background);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .library-group-header:active:not(:has(input:active)) {
+        transform: scale(.985);
+    }
+}
+
 /* Give names their own flexible column and secondary controls their own row. */
 .library-item-grid {
     display: grid;
@@ -126,6 +150,17 @@ html.dark .glass-sidebar {
     transform: translateY(-50%);
 }
 
+/* Place the first hour inside the ruler, below the sticky header. */
+[data-week-ruler-heading] + .time-label-slot {
+    transform: none;
+    align-items: flex-start;
+    padding-top: 2px;
+}
+
+[data-week-time-label][data-covered] {
+    visibility: hidden;
+}
+
 .grid-slot {
     height: var(--slot-height);
     border-bottom: 1px solid var(--grid-line-light);
@@ -164,14 +199,117 @@ html.dark .grid-slot:nth-child(even)::after {
     overflow: hidden;
 }
 
+#desktop-track-list-slot {
+    flex: none;
+    min-height: 0;
+}
+
+.desktop-save-status {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding-inline: 3px;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.25;
+    white-space: nowrap;
+}
+
+.desktop-save-status small {
+    font-size: 10px;
+    font-weight: 400;
+    opacity: .7;
+}
+
+.desktop-save-status--warning { color: #b45309; }
+.dark .desktop-save-status--warning { color: #fbbf24; }
+
+.desktop-track-list-dock {
+    display: flex;
+    width: clamp(340px, 29vw, 410px);
+    height: 100%;
+    border-inline-start: 1px solid rgb(0 0 0 / 10%);
+    background: #fff;
+}
+
+.dark .desktop-track-list-dock {
+    border-inline-start-color: rgb(255 255 255 / 12%);
+    background: #242424;
+}
+
+.desktop-track-list-panel {
+    width: 100%;
+}
+
+.desktop-track-list-panel .track-list-header {
+    gap: 8px;
+    padding: 14px 12px;
+}
+
+.desktop-track-list-panel .track-list-search {
+    margin-inline-end: 0;
+}
+
+.desktop-track-list-panel .track-list-search-input {
+    width: 72px;
+}
+
 /* Header and timeline columns use the same geometry transition and easing. */
 .calendar-week-view .week-day-column {
-    transition: min-width var(--motion-spring-duration) var(--motion-spring), background-color var(--motion-feedback), color var(--motion-feedback);
+    transition: min-width var(--motion-standard) var(--motion-spring), background-color var(--motion-feedback), color var(--motion-feedback);
 }
 @media (prefers-reduced-motion: reduce) {
     .calendar-week-view .week-day-column { transition: none; }
 }
 
 .sidebar-motion {
-    transition: width var(--motion-spring-duration) var(--motion-spring), opacity var(--motion-standard) ease;
+    transition: width var(--motion-standard) var(--motion-spring), opacity var(--motion-standard) ease;
+}
+
+html[data-window-resizing] .sidebar-motion {
+    transition: none;
+}
+
+.month-cell {
+    isolation: isolate;
+}
+
+.month-cell,
+.month-cell [data-month-day-number] {
+    transition: opacity 360ms ease-in-out;
+}
+
+.month-cell::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: rgb(0 0 0 / 5%);
+    pointer-events: none;
+    transition: opacity 260ms ease-in-out;
+}
+
+html.dark .month-cell::before {
+    background: rgb(255 255 255 / 5%);
+}
+
+.month-cell.is-active-month:not(:hover)::before {
+    opacity: 0;
+}
+
+.month-schedule-chip {
+    background-color: var(--task-border);
+    color: #141419;
+}
+
+.month-schedule-chip:is(.is-selected, .is-flashing) {
+    outline: 1px solid rgb(0 0 0 / 55%);
+    outline-offset: -1px;
+}
+
+@media (min-width: 640px) {
+    /* Desktop month cells have a fixed height, so skipped contents keep their row positions. */
+    [data-scrolled-month-grid] > [data-date] {
+        content-visibility: auto;
+    }
 }

@@ -8,6 +8,7 @@ export default defineConfig({
     retries: process.env.CI ? 1 : 0,
     reporter: process.env.CI ? 'github' : 'list',
     use: {
+        browserName: process.env.MUSCHE_E2E_BROWSER || 'chromium',
         baseURL: 'http://127.0.0.1:4517',
         viewport: { width: 1400, height: 900 },
     },

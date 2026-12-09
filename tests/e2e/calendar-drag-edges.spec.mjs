@@ -1,5 +1,120 @@
 import { test, expect } from '@playwright/test';
 
+test('desktop resize previews without persisting and saves only on release', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('musche_tour_seen', '1'));
+  await page.goto('/');
+  await expect(page.locator('#global-loader')).toBeHidden();
+  await page.locator('#tour-view-switch').click();
+  const week = page.locator('.calendar-week-view');
+  await expect(week).toHaveCSS('opacity', '1');
+  const card = week.locator('.task-block:not(.is-ghost)').first();
+  await card.scrollIntoViewIfNeeded();
+  const duration = card.locator('.schedule-block-duration');
+  const original = await duration.innerText();
+  const handle = await card.locator('.resize-handle').boundingBox();
+  const writes = await page.evaluateHandle(() => {
+    const entries = [];
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (this === localStorage && key === 'v11_data') entries.push(JSON.parse(value).tasks[0].estDuration);
+      return set.call(this, key, value);
+    };
+    return entries;
+  });
+  const x = handle.x + handle.width / 2;
+  const y = handle.y + handle.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 44, { steps: 4 });
+  await expect(duration).not.toHaveText(original);
+  expect(await writes.jsonValue()).toEqual([]);
+  const preview = await duration.innerText();
+  await page.mouse.up();
+  await expect.poll(() => writes.jsonValue()).toEqual([preview]);
+});
+
+test('desktop week drag preserves a same-ID booking in a different session', async ({ page }) => {
+  const fixture = {
+    settings: {
+      sessions: [{ id: 'ARCHIVE', name: 'Archive session' }, { id: 'ACTIVE', name: 'Active session' }],
+      lastSessionId: 'ACTIVE', musicians: [{ id: 'M', name: 'Test musician' }],
+    },
+    pool: [],
+    tasks: [
+      { scheduleId: 'SHARED-ID', sessionId: 'ARCHIVE', date: '2026-11-24', startTime: '14:00', estDuration: '01:00:00', musicianId: 'M' },
+      { scheduleId: 'SHARED-ID', sessionId: 'ACTIVE', date: '2026-11-24', startTime: '10:00', estDuration: '01:00:00', musicianId: 'M' },
+    ],
+  };
+  await page.clock.setFixedTime(new Date(2026, 10, 24, 12));
+  await page.addInitScript(snapshot => {
+    localStorage.setItem('musche_tour_seen', '1');
+    if (!localStorage.getItem('v11_data')) localStorage.setItem('v9_data', JSON.stringify(snapshot));
+  }, fixture);
+  await page.goto('/');
+  await expect(page.locator('#global-loader')).toBeHidden();
+  await page.locator('#tour-view-switch').click();
+  const week = page.locator('.calendar-week-view');
+  await expect(week).toHaveCSS('opacity', '1');
+
+  const block = week.locator('[data-date-str="2026-11-24"] .task-block:not(.is-ghost)');
+  await expect(block).toHaveCount(1);
+  await block.scrollIntoViewIfNeeded();
+  const box = await block.boundingBox();
+  const x = box.x + box.width / 2;
+  await page.mouse.move(x, box.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(x, box.y + 54, { steps: 4 });
+  await page.mouse.up();
+
+  await expect(block.locator('[data-schedule-start]')).not.toHaveText('10:00');
+  const times = () => page.evaluate(() => JSON.parse(localStorage.getItem('v11_data')).tasks
+    .map(task => [task.sessionId, task.startTime]));
+  await expect.poll(times).toEqual([['ARCHIVE', '14:00'], ['ACTIVE', await block.locator('[data-schedule-start]').innerText()]]);
+});
+
+test('desktop week drag saves parallel recordings and keeps both blocks accessible', async ({ page }) => {
+  const date = '2026-11-24';
+  await page.clock.setFixedTime(new Date(2026, 10, 24, 12));
+  await page.addInitScript(({ date }) => {
+    localStorage.setItem('musche_tour_seen', '1');
+    localStorage.setItem('v9_data', JSON.stringify({
+      settings: { musicians: [{ id: 'A', name: 'Ada' }, { id: 'B', name: 'Bo' }] },
+      pool: [],
+      tasks: [
+        { scheduleId: 'A', date, stage: 'rec', musicianId: 'A', startTime: '10:00', estDuration: '01:00:00', recordingInfo: { studio: 'Blue Studio' } },
+        { scheduleId: 'B', date, stage: 'rec', musicianId: 'B', startTime: '11:00', estDuration: '01:00:00', recordingInfo: { studio: 'Green Studio' } },
+      ],
+    }));
+  }, { date });
+  await page.goto('/');
+  await expect(page.locator('#global-loader')).toBeHidden();
+  await page.locator('#tour-view-switch').click();
+  const week = page.locator('.calendar-week-view');
+  await expect(week).toHaveCSS('opacity', '1');
+  const day = week.locator(`[data-week-page]:not([inert]) [data-date-str="${date}"]`);
+  const first = day.locator('.task-block').filter({ hasText: 'Ada' });
+  const second = day.locator('.task-block').filter({ hasText: 'Bo' });
+  await second.scrollIntoViewIfNeeded();
+  const slot = await first.boundingBox();
+  const moving = await second.boundingBox();
+  const x = moving.x + moving.width / 2;
+  await page.mouse.move(x, moving.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(x, slot.y + 12, { steps: 8 });
+  await page.mouse.up();
+  await expect(second.locator('[data-schedule-start]')).toHaveText('10:00');
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('v11_data'))?.tasks.map(task => task.startTime)))
+    .toEqual(['10:00', '10:00']);
+
+  const left = await first.boundingBox();
+  const right = await second.boundingBox();
+  expect(left.x + left.width).toBeLessThan(right.x);
+  await first.click();
+  await expect(first).toHaveClass(/is-selected/);
+  await second.click();
+  await expect(second).toHaveClass(/is-selected/);
+});
+
 test('dragging a schedule scrolls the week and can be dropped after paging', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('musche_tour_seen', '1'));
   await page.goto('/');
@@ -68,11 +183,18 @@ for (const paged of [false, true]) {
     const center = bounds.x + bounds.width / 2;
     await page.mouse.move(center, middle);
     if (paged) await expect(month.locator('[data-date="2026-10-16"]')).toHaveCount(0);
-    const targetAtPointer = () => page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('[data-date]')?.dataset.date,
-      { x: center, y: middle });
-    await expect.poll(targetAtPointer).toMatch(/^2026-11-/);
-    const targetDate = await targetAtPointer();
-    await page.mouse.move(center + 1, middle);
+    const stableDateAtPointer = () => page.evaluate(async ({ x, y }) => {
+      const date = () => document.elementFromPoint(x, y)?.closest('[data-date]')?.dataset.date;
+      const before = date();
+      for (let frame = 0; frame < 6; frame++) {
+        await new Promise(requestAnimationFrame);
+        if (date() !== before) return '';
+      }
+      return before;
+    }, { x: center + 1, y: middle });
+    await expect.poll(stableDateAtPointer).toMatch(/^2026-11-/);
+    const targetDate = await stableDateAtPointer();
+    await page.mouse.move(center + 1, middle, { steps: 2 });
     await page.mouse.up();
     const moved = month.locator(`[data-date="${targetDate}"] [data-month-schedule]`)
       .filter({ has: page.getByText(title, { exact: true }) });

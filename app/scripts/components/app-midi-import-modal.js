@@ -10,7 +10,7 @@ export const AppMidiImportModal = {
     return props.ctx;
   },
   template: `
-<div v-if="showMidiImportModal" class="modal-overlay z-[99999]" @click.self="showMidiImportModal=false">
+<div v-if="showMidiImportModal" class="modal-overlay z-[21000]" @click.self="showMidiImportModal=false">
     <div class="modal-window w-[950px] max-w-[98vw] h-[85vh] flex flex-col p-0 overflow-hidden animate-[bubblePop_0.2s]">
 
         <div class="p-5 border-b border-glass-border dark:border-glass-borderDark bg-gray-50/50 dark:bg-white/5 flex justify-between items-center shrink-0">
@@ -99,7 +99,7 @@ export const AppMidiImportModal = {
                         <div class="flex justify-center">
                             <input type="checkbox"
                                    :checked="group.selected"
-                                   @change="toggleGroupSelection(group.items, $event.target.checked)"
+                                   @change="group.items.forEach(track => track.selected = $event.target.checked)"
                                    class="cursor-pointer accent-teal-500 w-4 h-4">
                         </div>
 
@@ -190,7 +190,7 @@ export const AppMidiImportModal = {
     </div>
 
     <Teleport to="body">
-        <div v-if="activeImportMenu.rowId !== null" class="fixed inset-0 z-[99999]" @click="closeImportMenu" @contextmenu.prevent>
+        <div v-if="activeImportMenu.rowId !== null" class="fixed inset-0 z-[22000]" @click="closeImportMenu" @contextmenu.prevent>
             <div class="custom-dropdown-menu fixed overflow-hidden flex flex-col animate-[fadeIn_0.1s] origin-top-left shadow-2xl border border-white/20"
                  :style="{
                      top: importMenuPos.top + 'px',

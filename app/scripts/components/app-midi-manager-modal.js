@@ -96,7 +96,7 @@ export const AppMidiManagerModal = {
     </div>
 
     <Teleport to="body">
-        <div v-if="activeMidiGroupRow" class="fixed inset-0 z-[99999]" @click="activeMidiGroupRow = null" @contextmenu.prevent>
+        <div v-if="activeMidiGroupRow" class="fixed inset-0 z-[22000]" @click="activeMidiGroupRow = null" @contextmenu.prevent>
             <div class="custom-dropdown-menu fixed overflow-hidden flex flex-col p-0 animate-[fadeIn_0.1s] origin-top-left shadow-2xl border border-white/20 rounded-xl"
                  :style="{
                      top: midiGroupPos.top + 'px',

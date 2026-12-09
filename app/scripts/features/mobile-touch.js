@@ -79,6 +79,8 @@ export function registerMobileTouchFeature(context) {
       isResizingMobile: refs.isResizingMobile,
       mobileResizeState: refs.mobileResizeState,
       pxPerMin: refs.pxPerMin,
+      scheduledTasks: refs.scheduledTasks,
+      currentSessionId: refs.currentSessionId,
     },
     utils: {
       timeToMinutes: utils.timeToMinutes,

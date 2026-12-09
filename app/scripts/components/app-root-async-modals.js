@@ -6,7 +6,6 @@ export const AppCreditModal = createAsyncRootComponent(() => import('./app-credi
 export const AppAuthModal = createAsyncRootComponent(() => import('./app-auth-modal.js'), 'AppAuthModal');
 export const AppMidiManagerModal = createAsyncRootComponent(() => import('./app-midi-manager-modal.js'), 'AppMidiManagerModal');
 export const AppMidiImportModal = createAsyncRootComponent(() => import('./app-midi-import-modal.js'), 'AppMidiImportModal');
-export const AppCsvImportModal = createAsyncRootComponent(() => import('./app-csv-import-modal.js'), 'AppCsvImportModal');
 export const AppProjectInfoModal = createAsyncRootComponent(() => import('./app-project-info-modal.js'), 'AppProjectInfoModal');
 export const AppCropModal = createAsyncRootComponent(() => import('./app-crop-modal.js'), 'AppCropModal');
 export const AppTrackListModal = createAsyncRootComponent(() => import('./app-track-list-modal.js'), 'AppTrackListModal');

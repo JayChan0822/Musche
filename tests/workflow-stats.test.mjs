@@ -67,3 +67,28 @@ test('sidebar uses stable allocations and sums repeated work without multiplying
   settings.workflow.allocations[0].scheduleId = null;
   assert.equal(stat().scheduleRatio, null, 'no positional fallback once canonical allocation removed');
 });
+
+test('a search that hides pending tracks does not change their owner’s calendar status', () => {
+  const tracks = [
+    { id: 'A', name: 'Alpha', musicianId: 'M', musicDuration: '03:00', workflowStatus: { rec: 'completed' } },
+    { id: 'B', name: 'Beta', musicianId: 'M', musicDuration: '03:00' },
+  ];
+  const block = { scheduleId: 'R', templateId: 'A', stage: 'rec', musicianId: 'M',
+    date: '2026-12-05', startTime: '10:00', estDuration: '01:00:00' };
+  const refs = {
+    itemPool: ref(tracks), scheduledTasks: ref([block]), currentSessionId: ref('S_DEFAULT'),
+    globalSearchQuery: ref(''), sidebarTab: ref('musician'), sortField: ref('name'), sortAsc: ref(true),
+  };
+  const settings = reactive({ musicians: [{ id: 'M', name: 'Player' }], projects: [], instruments: [] });
+  const stats = registerSidebarStatsFeature({
+    refs, state: { settings }, utils: { parseTime, formatSecs, getNameById: () => '',
+      calculateEstTime: (duration, ratio) => formatSecs(parseTime(duration) * ratio),
+      getFullSearchText: item => item.name.toLowerCase(), smartMatch: (value, query) => value.includes(query),
+      isItemVisibleForView: () => true, peekSplitViewState: peekItemSplitState },
+    actions: {},
+  });
+  assert.equal(stats.getScheduleStatus(block), 'scheduled');
+  refs.globalSearchQuery.value = 'alpha';
+  assert.equal(stats.musicianStats.value[0].statusKey, 'completed');
+  assert.equal(stats.getScheduleStatus(block), 'scheduled');
+});

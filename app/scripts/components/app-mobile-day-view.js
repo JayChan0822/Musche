@@ -123,19 +123,19 @@ export const AppMobileDayView = {
                                                    'is-flashing': flashingTaskId === task.scheduleId,
                                                    'is-ghost': isTaskGhost(task)
                                                  }"
-                                                 :style="getTaskStyle(task)" :title="getBlockTitle(task) + ' · ' + task.startTime + ' · 时长 ' + task.estDuration"
-                                                 @click.stop="selectTask(task.scheduleId, 'schedule')">
+                                                 :style="getTaskStyle(task)" :title="getBlockTitle(task) + ' · ' + task.startTime + ' · 时长 ' + task.estDuration + (hasScheduleSplit(task) ? ' · 包含拆分曲目' : '')"
+                                                 @click.stop="selectTask(task, 'schedule')">
 
                                                 <div class="schedule-block-content pointer-events-none">
                                                     <strong class="schedule-block-title">{{ getBlockTitle(task) }}</strong>
                                                     <div class="schedule-block-meta">
                                                         <span data-schedule-start class="schedule-block-start">{{ task.startTime }}</span>
-                                                        <span class="schedule-block-duration">{{ task.estDuration }}</span>
+                                                        <span class="schedule-block-duration">{{ getDisplayedScheduleDuration(task) }}</span>
                                                     </div>
                                                 </div>
-                                                <div v-if="hasRecordingInfo(task)"
-                                                     class="absolute bottom-[1px] right-[2px] z-[15] pointer-events-none">
-                                                    <i class="fa-solid fa-circle-info text-[10px] opacity-90"></i>
+                                                <div v-if="hasScheduleSplit(task) || hasRecordingInfo(task)" class="schedule-block-markers">
+                                                    <span v-if="hasScheduleSplit(task)" role="img" aria-label="包含拆分曲目">✂︎</span>
+                                                    <i v-if="hasRecordingInfo(task)" class="fa-solid fa-circle-info" aria-hidden="true"></i>
                                                 </div>
                                                 <div class="mobile-resize-handle"
                                                      @touchstart.stop.prevent="initMobileResize($event, task)">

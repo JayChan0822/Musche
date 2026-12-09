@@ -1,7 +1,9 @@
 import { useDesktopSpringTransition, pageSpringSpec } from '../utils/desktop-spring-transition.js';
 import { AppMobileCalendar } from './app-mobile-calendar.js';
-import { nextTick, onBeforeUnmount, ref, toRefs } from 'vue';
+import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef, toRefs, watch } from 'vue';
 import { lunarLabel } from '../utils/mobile-calendar-dates.js';
+import { parseTime } from '../utils/time.js';
+import { getScheduleSplitPoint } from '../utils/schedule-split-point.js';
 
 export const AppMainContent = {
   name: 'AppMainContent',
@@ -14,6 +16,62 @@ export const AppMainContent = {
   },
   setup(props) {
     const calendarLabel = ref('');
+    const splitPreview = shallowRef(null);
+    let splitModifierHeld = false;
+    let splitHover = null;
+    const canSplitSchedule = task => !task.isCalendarEvent && !props.ctx.isTaskGhost(task)
+      && Boolean(getScheduleSplitPoint(task.startTime, parseTime(task.estDuration), 0));
+    const refreshSplitPreview = () => {
+      if (splitModifierHeld && splitHover && !props.ctx.resizing && props.ctx.currentView === 'week') {
+        const { card, task, clientX, clientY } = splitHover;
+        const target = card.ownerDocument.elementFromPoint(clientX, clientY);
+        if (card.contains(target) && !target.closest('.resize-handle') && canSplitSchedule(task)) {
+          const seconds = parseTime(task.estDuration);
+          const offset = (clientY - card.getBoundingClientRect().top) / props.ctx.pxPerMin;
+          const point = getScheduleSplitPoint(task.startTime, seconds, offset);
+          if (point) {
+            const top = `${(point.offsetMinutes * 60 / seconds) * 100}%`;
+            if (splitPreview.value?.task !== task || splitPreview.value.time !== point.time || splitPreview.value.top !== top) {
+              splitPreview.value = { task, time: point.time, top };
+            }
+            return;
+          }
+        }
+      }
+      splitPreview.value = null;
+    };
+    const updateScheduleSplitModifier = (event) => {
+      splitModifierHeld = event.metaKey || event.ctrlKey;
+      refreshSplitPreview();
+    };
+    const trackSplitHover = (event, task) => {
+      if (event.pointerType === 'touch') return;
+      splitHover = { card: event.currentTarget, task, clientX: event.clientX, clientY: event.clientY };
+      updateScheduleSplitModifier(event);
+    };
+    const clearSplitHover = () => {
+      splitHover = null;
+      splitPreview.value = null;
+    };
+    const resetScheduleSplitModifier = () => {
+      splitModifierHeld = false;
+      clearSplitHover();
+    };
+    const activateWeekTask = (event, task) => {
+      props.ctx.handleTaskDblClick(event, task);
+      clearSplitHover();
+    };
+    watch(() => [props.ctx.currentView, props.ctx.slotHeight, props.ctx.resizing], refreshSplitPreview, { flush: 'post' });
+    onMounted(() => {
+      window.addEventListener('keydown', updateScheduleSplitModifier, true);
+      window.addEventListener('keyup', updateScheduleSplitModifier, true);
+      window.addEventListener('blur', resetScheduleSplitModifier);
+    });
+    onBeforeUnmount(() => {
+      window.removeEventListener('keydown', updateScheduleSplitModifier, true);
+      window.removeEventListener('keyup', updateScheduleSplitModifier, true);
+      window.removeEventListener('blur', resetScheduleSplitModifier);
+    });
     const calendarMotion = useDesktopSpringTransition(element => ({
       exit: 1,
       transform: position => `scale(${1 + (element.classList.contains('calendar-month-view') ? .03 : -.03) * position})`,
@@ -30,6 +88,17 @@ export const AppMainContent = {
         nextTick(() => props.ctx.scrollToMonthDate(props.ctx.viewDate));
       }
     };
+    watch(() => [props.ctx.weekContainer, props.ctx.timeSlots], ([week], _, onCleanup) => {
+      const header = week?.querySelector('[data-week-ruler-heading]');
+      if (!header) return;
+      const observer = new IntersectionObserver(entries => {
+        for (const { target, boundingClientRect, rootBounds } of entries) {
+          target.toggleAttribute('data-covered', Boolean(rootBounds && boundingClientRect.top < rootBounds.top));
+        }
+      }, { root: week, rootMargin: `-${header.offsetHeight}px 0px 0px`, threshold: [0, 1] });
+      week.querySelectorAll('[data-week-time-label]').forEach(label => observer.observe(label));
+      onCleanup(() => observer.disconnect());
+    }, { flush: 'post' });
     let monthDrag = null;
     const resetMonthDrag = () => {
       if (!monthDrag) return;
@@ -61,7 +130,8 @@ export const AppMainContent = {
     };
     onBeforeUnmount(resetMonthDrag);
     return { ...toRefs(props.ctx), prepareCalendarView, calendarLabel, lunarLabel, calendarMotion, weekMotion, monthMotion, leaveWeek, leaveMonth,
-      prepareMonthDrag, startMonthDrag, endMonthDrag };
+      prepareMonthDrag, startMonthDrag, endMonthDrag, splitPreview, trackSplitHover, clearSplitHover, refreshSplitPreview,
+      activateWeekTask, canSplitSchedule };
   },
   template: `
             <main id="main-content"
@@ -122,7 +192,7 @@ export const AppMainContent = {
                     </button>
                 </div>
 
-                <div class="flex-1 relative w-full overflow-hidden flex flex-col">
+                <div class="flex-1 relative isolate w-full overflow-hidden flex flex-col">
 
                     <app-mobile-calendar v-if="isMobile" ref="mobileCalendar" :ctx="$props.ctx" @label="calendarLabel = $event"></app-mobile-calendar>
                     <Transition v-else name="calendar-zoom" v-bind="calendarMotion"
@@ -136,6 +206,7 @@ export const AppMainContent = {
 
                              :ref="(el) => { weekContainer = el; }"
                              :style="{ '--slot-height': slotHeight + 'px', overflowAnchor: 'none' }"
+                             @scroll.passive="refreshSplitPreview"
                              @click="clearSelection">
                             <!-- 时间列 + 任务格区 -->
                             <div class="flex min-w-full shrink-0" :ref="(el) => { weekGridWrapper = el; }">
@@ -144,10 +215,10 @@ export const AppMainContent = {
                                      style="width: var(--time-col-width)">
                                     <div data-week-ruler-heading class="sticky top-0 z-10 box-content h-16 bg-white dark:bg-[#1c1c1e] border-b border-glass-border dark:border-glass-borderDark"></div>
                                     <div v-for="t in timeSlots" :key="t" class="time-label-slot">
-                                        {{ t.endsWith('00') ? t : '' }}
+                                        <span v-if="t.endsWith('00')" data-week-time-label>{{ t }}</span>
                                     </div>
                                     <div class="time-label-slot absolute top-full left-0 right-0">
-                                        {{ settings.endHour === 24 ? '00:00' : settings.endHour + ':00' }}
+                                        <span data-week-time-label>{{ settings.endHour === 24 ? '00:00' : settings.endHour + ':00' }}</span>
                                     </div>
                                 </div>
 
@@ -187,42 +258,51 @@ export const AppMainContent = {
                                                      :key="task.scheduleId"
                                                      class="task-block group"
                                                      @mousedown="initPreciseScheduleMove($event, task)"
-                                                     :title="getBlockTitle(task) + ' · ' + task.startTime + ' · 时长 ' + task.estDuration + ' · 格内拖动：15 分钟吸附；按住 ⌘ Command 可按 1 分钟微调'"
+                                                     :data-schedule-split-preview="splitPreview?.task === task ? '' : null"
+                                                     :title="getBlockTitle(task) + ' · ' + task.startTime + ' · 时长 ' + task.estDuration + (hasScheduleSplit(task) ? ' · 包含拆分曲目' : '') + (canSplitSchedule(task) ? ' · ⌘ Command + 双击拆分' : '') + ' · 格内拖动：15 分钟吸附；按住 ⌘ Command 可按 1 分钟微调'"
                                                      :draggable="!isMobile"
-                                                     @dragstart.stop="dragStart($event, task, 'schedule')"
+                                                     @pointerenter="trackSplitHover($event, task)"
+                                                     @pointermove="trackSplitHover($event, task)"
+                                                     @pointerleave="clearSplitHover"
+                                                     @dragstart.stop="clearSplitHover(); dragStart($event, task, 'schedule')"
                                                      @dragend="handleDragEnd"
 
                                                      @touchstart.stop="handleTouchStart($event, task, day.dateStr)"
                                                      @touchmove="handleTouchMove"
                                                      @touchend.stop="handleTouchEnd"
 
-                                                     @dblclick.stop="handleTaskDblClick($event, task)"
+                                                     @dblclick.stop="activateWeekTask($event, task)"
 
                                                      @dragover.prevent
                                                      @drop.stop="dropToSchedule($event, day.dateStr)"
 
                                                      :class="{
-                                                       'is-selected': selectedTaskId === task.scheduleId,
+                                                       'is-selected': selectedTaskId === task.scheduleId && !isTaskGhost(task),
                                                        'is-overlapping': getOverlapCount(task) > 0,
                                                        'is-flashing': flashingTaskId === task.scheduleId,
                                                        'is-ghost': isTaskGhost(task)
                                                      }"
                                                      :style="getTaskStyle(task)"
-                                                     @click.stop="selectTask(task.scheduleId, 'schedule')">
+                                                     @click.stop="selectTask(task, 'schedule')">
 
                                                     <div class="schedule-block-content pointer-events-none">
                                                         <strong class="schedule-block-title">{{ getBlockTitle(task) }}</strong>
                                                         <div class="schedule-block-meta">
                                                             <span data-schedule-start class="schedule-block-start">{{task.startTime}}</span>
-                                                            <span class="schedule-block-duration">{{ task.estDuration }}</span>
+                                                            <span class="schedule-block-duration">{{ getDisplayedScheduleDuration(task) }}</span>
                                                         </div>
                                                     </div>
                                                     <div class="resize-handle"
                                                          title="拖动调整时长：15 分钟吸附；按住 ⌘ Command 可按 1 分钟微调"
                                                          @mousedown.stop="initResize($event, task)"></div>
-                                                    <div v-if="hasRecordingInfo(task)"
-                                                         class="absolute bottom-[1px] right-[2px] z-[15] pointer-events-none">
-                                                        <i class="fa-solid fa-circle-info text-[10px] opacity-90"></i>
+                                                    <div v-if="hasScheduleSplit(task) || hasRecordingInfo(task)" class="schedule-block-markers">
+                                                        <span v-if="hasScheduleSplit(task)" role="img" aria-label="包含拆分曲目">✂︎</span>
+                                                        <i v-if="hasRecordingInfo(task)" class="fa-solid fa-circle-info" aria-hidden="true"></i>
+                                                    </div>
+                                                    <div v-if="splitPreview?.task === task" class="schedule-split-preview" aria-hidden="true">
+                                                        <div class="schedule-split-guide" :style="{ top: splitPreview.top }">
+                                                            <span>{{ splitPreview.time }}</span>
+                                                        </div>
                                                     </div>
                                                     <div v-if="isMobile" class="mobile-resize-handle"
                                                          @touchstart.stop.prevent="initMobileResize($event, task)">
@@ -253,7 +333,7 @@ export const AppMainContent = {
                                      :class="isMobile ? 'p-2 pb-24' : 'p-4'">
 
                                     <div class="grid grid-cols-7 border-t border-l border-glass-border dark:border-glass-borderDark bg-white/50 dark:bg-[#1e1e1e]/50 rounded-xl overflow-hidden shadow-liquid"
-                                         :class="isMobile ? 'w-full min-h-[50vh]' : 'min-w-[800px]'">
+                                         :class="isMobile ? 'w-full min-h-[50vh]' : ''">
 
                                         <div v-for="w in ['Sun','Mon','Tue','Wed','Thu','Fri','Sat']"
                                              class="p-3 text-right text-xs uppercase font-bold opacity-40 border-b border-r border-glass-border dark:border-glass-borderDark bg-black/5 dark:bg-white/5">
@@ -261,8 +341,8 @@ export const AppMainContent = {
                                         </div>
 
                                         <div v-for="day in currentMonthDays" :key="day.fullDate"
-                                             class="min-h-[100px] sm:h-48 p-1.5 border-b border-r border-glass-border dark:border-glass-borderDark relative droppable-slot group flex flex-col"
-                                             :class="day.isCurrentMonth ? 'hover:bg-black/5 dark:hover:bg-white/5' : 'bg-black/5 dark:bg-white/5 opacity-60'"
+                                             class="month-cell min-h-[100px] sm:h-48 p-1.5 border-b border-r border-glass-border dark:border-glass-borderDark relative droppable-slot group flex flex-col"
+                                             :class="day.isCurrentMonth ? 'is-active-month' : 'opacity-60'"
                                              :data-date="day.fullDate"
                                          :role="isMobile ? 'button' : undefined"
                                          :tabindex="isMobile ? 0 : undefined"
@@ -275,7 +355,7 @@ export const AppMainContent = {
                                              @dragover.prevent @drop="dropToMonth($event, day.fullDate)">
 
                                             <div class="flex items-center justify-between gap-1 mb-1 shrink-0">
-                                                <span :data-month-lunar="day.fullDate" class="text-xs opacity-50 whitespace-nowrap">{{ lunarLabel(day.fullDate) }}</span>
+                                                <span :data-month-lunar="day.fullDate" class="text-xs opacity-50 truncate">{{ lunarLabel(day.fullDate) }}</span>
                                                 <span data-month-day-number class="text-sm font-bold w-7 h-7 inline-flex items-center justify-center rounded-full"
                                                       :class="[isToday(day.fullDate) ? 'bg-[#ff3b30] text-white' : (day.isCurrentMonth ? 'opacity-80' : 'opacity-30')]">
                                                     {{ day.dayNum }}
@@ -286,26 +366,26 @@ export const AppMainContent = {
                                                 <div v-for="task in (tasksByDateMap[day.fullDate] || [])"
                                                      :key="task.scheduleId"
                                                      data-month-schedule
-                                                     class="text-[11px] px-2 py-1 rounded-md truncate flex items-center gap-1.5 cursor-grab hover:brightness-110 shadow-sm"
+                                                     class="month-schedule-chip text-[11px] px-2 py-1 rounded-md truncate flex items-center gap-1.5 cursor-grab hover:brightness-95 shadow-sm"
                                                      :class="{
-                                                                 'ring-1 ring-white': selectedTaskId === task.scheduleId,
+                                                                 'is-selected': selectedTaskId === task.scheduleId && !isTaskGhost(task),
                                                                  'is-flashing': flashingTaskId === task.scheduleId,
                                                                  'is-ghost': isTaskGhost(task)
                                                              }"
-                                                     :style="{
-                                                                 backgroundColor: task.stage === 'edit' || (!task.stage && task.projectId && !task.musicianId) ? '#eab308' : '#a855f7',
-                                                                 color: 'white'
-                                                             }"
-                                                     @click.stop="isMobile ? openDayView(day.fullDate) : selectTask(task.scheduleId, 'schedule')"
+                                                     :style="{ '--task-border': getScheduleColor(task) }"
+                                                     @click.stop="isMobile ? openDayView(day.fullDate) : selectTask(task, 'schedule')"
                                                      @dblclick.stop="handleTaskDblClick($event, task)"
                                                      @mousedown.stop="prepareMonthDrag($event, task)"
                                                      @touchstart="handleTouchStart($event, task, day.fullDate)"
                                                      @touchmove="handleTouchMove"
                                                      @touchend.stop="handleTouchEnd">
-                                                    <div class="w-1.5 h-1.5 rounded-full bg-white/40"></div>
-                                                    <span class="font-mono opacity-80">{{task.startTime}}</span>
+                                                    <div class="w-1.5 h-1.5 rounded-full bg-current opacity-40"></div>
+                                                    <span class="font-mono">{{task.startTime}}</span>
                                                     <span class="font-bold truncate">{{ getBlockTitle(task) }}</span>
-                                                    <i v-if="hasRecordingInfo(task)" class="fa-solid fa-circle-info text-[8px] opacity-60 ml-auto mr-0.5"></i>
+                                                    <span v-if="hasScheduleSplit(task) || hasRecordingInfo(task)" class="ml-auto flex shrink-0 gap-1 text-[8px] opacity-90">
+                                                        <span v-if="hasScheduleSplit(task)" role="img" aria-label="包含拆分曲目" title="包含拆分曲目">✂︎</span>
+                                                        <i v-if="hasRecordingInfo(task)" class="fa-solid fa-circle-info" aria-hidden="true"></i>
+                                                    </span>
                                                 </div>
                                             </div>
                                         </div>
@@ -321,12 +401,11 @@ export const AppMainContent = {
                                     </div>
                                 </div>
 
-                                <div data-scrolled-month-grid class="grid grid-cols-7 border-l border-glass-border dark:border-glass-borderDark bg-white/50 dark:bg-[#1e1e1e]/50"
-                                     :class="isMobile ? 'w-full' : 'min-w-[800px]'">
+                                <div data-scrolled-month-grid class="grid grid-cols-7 border-l border-glass-border dark:border-glass-borderDark bg-white/50 dark:bg-[#1e1e1e]/50">
 
                                     <div v-for="day in flatScrolledDays" :key="day.fullDate"
-                                         class="min-h-[100px] sm:h-48 p-1.5 border-b border-r border-glass-border dark:border-glass-borderDark relative droppable-slot group flex flex-col"
-                                         :class="day.monthKey === activeMonthKey ? 'hover:bg-black/5 dark:hover:bg-white/5' : 'bg-black/5 dark:bg-white/5 opacity-60'"
+                                         class="month-cell min-h-[100px] sm:h-48 p-1.5 border-b border-r border-glass-border dark:border-glass-borderDark relative droppable-slot group flex flex-col"
+                                         :class="day.monthKey === activeMonthKey ? 'is-active-month' : 'opacity-60'"
                                          :data-date="day.fullDate"
                                          :role="isMobile ? 'button' : undefined"
                                          :tabindex="isMobile ? 0 : undefined"
@@ -345,7 +424,7 @@ export const AppMainContent = {
                                         <div class="flex items-center justify-between gap-1 mb-1 shrink-0">
                                             <div class="flex items-center gap-2 min-w-0">
                                                 <span v-if="day.dayNum === 1" class="text-xs font-bold text-[#007aff] opacity-80 whitespace-nowrap">{{ day.dateObj.getMonth() + 1 }}月</span>
-                                                <span :data-month-lunar="day.fullDate" class="text-xs opacity-50 whitespace-nowrap">{{ lunarLabel(day.fullDate) }}</span>
+                                                <span :data-month-lunar="day.fullDate" class="text-xs opacity-50 truncate">{{ lunarLabel(day.fullDate) }}</span>
                                             </div>
 
                                                 <span data-month-day-number class="text-sm font-bold w-7 h-7 inline-flex items-center justify-center rounded-full"
@@ -358,26 +437,26 @@ export const AppMainContent = {
                                             <div v-for="task in (tasksByDateMap[day.fullDate] || [])"
                                                  :key="task.scheduleId"
                                                  data-month-schedule
-                                                 class="text-[11px] px-2 py-1 rounded-md truncate flex items-center gap-1.5 cursor-grab hover:brightness-110 shadow-sm"
+                                                 class="month-schedule-chip text-[11px] px-2 py-1 rounded-md truncate flex items-center gap-1.5 cursor-grab hover:brightness-95 shadow-sm"
                                                  :class="{
-                         'ring-1 ring-white': selectedTaskId === task.scheduleId,
+                         'is-selected': selectedTaskId === task.scheduleId && !isTaskGhost(task),
                          'is-flashing': flashingTaskId === task.scheduleId,
                          'is-ghost': isTaskGhost(task)
                      }"
-                                                 :style="{
-                         backgroundColor: task.stage === 'edit' || (!task.stage && task.projectId && !task.musicianId) ? '#eab308' : '#a855f7',
-                         color: 'white'
-                     }"
-                                                 @click.stop="isMobile ? openDayView(day.fullDate) : selectTask(task.scheduleId, 'schedule')"
+                                                 :style="{ '--task-border': getScheduleColor(task) }"
+                                                 @click.stop="isMobile ? openDayView(day.fullDate) : selectTask(task, 'schedule')"
                                                  @dblclick.stop="handleTaskDblClick($event, task)"
                                                  @mousedown.stop="prepareMonthDrag($event, task)"
                                                  @touchstart="handleTouchStart($event, task, day.fullDate)"
                                                  @touchmove="handleTouchMove"
                                                  @touchend.stop="handleTouchEnd">
-                                                <div class="w-1.5 h-1.5 rounded-full bg-white/40"></div>
-                                                <span class="font-mono opacity-80">{{task.startTime}}</span>
+                                                <div class="w-1.5 h-1.5 rounded-full bg-current opacity-40"></div>
+                                                <span class="font-mono">{{task.startTime}}</span>
                                                 <span class="font-bold truncate">{{ getBlockTitle(task) }}</span>
-                                                <i v-if="hasRecordingInfo(task)" class="fa-solid fa-circle-info text-[8px] opacity-60 ml-auto mr-0.5"></i>
+                                                <span v-if="hasScheduleSplit(task) || hasRecordingInfo(task)" class="ml-auto flex shrink-0 gap-1 text-[8px] opacity-90">
+                                                    <span v-if="hasScheduleSplit(task)" role="img" aria-label="包含拆分曲目" title="包含拆分曲目">✂︎</span>
+                                                    <i v-if="hasRecordingInfo(task)" class="fa-solid fa-circle-info" aria-hidden="true"></i>
+                                                </span>
                                             </div>
                                         </div>
                                     </div>

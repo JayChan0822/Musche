@@ -1,0 +1,9 @@
+\set ON_ERROR_STOP on
+\ir workspace-sync-fixture.sql
+\ir workspace-staging-base.sql
+\ir ../migrations/20260928_workflow_schema_guard.sql
+\ir ../migrations/20260928_workflow_ledger_v11_guard.sql
+\ir ../migrations/20260929_workflow_revision_conflict_no_retry.sql
+\ir ../migrations/20261125_user_data_revision_broadcast.sql
+\ir ../migrations/20261209_reset_workspace_revision.sql
+\ir workspace-sync-assertions.sql

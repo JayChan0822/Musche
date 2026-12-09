@@ -1,6 +1,8 @@
 import { getWorkPartId } from '../utils/workflow-ledger.js';
-import { getScheduleStage, getAssigneeId, stageFromView, UNASSIGNED_ID } from '../utils/workflow.js';
-import { computed, reactive } from 'vue';
+import { getScheduleStage, getScheduleOwner, getAssigneeId, stageFromView, UNASSIGNED_ID } from '../utils/workflow.js';
+import { computed, reactive, watch } from 'vue';
+import { createSidebarFilters } from './sidebar-filters.js';
+import { matchesScheduleReference } from '../utils/schedule-context.js';
 
 export function registerSidebarStatsFeature(context) {
   const { refs, state, utils, actions } = context;
@@ -15,6 +17,7 @@ export function registerSidebarStatsFeature(context) {
     statClickIndexMap,
     isMobile,
     expandedGroups,
+    selectedPoolIds,
   } = refs;
   const { settings } = state;
   const {
@@ -58,7 +61,7 @@ export function registerSidebarStatsFeature(context) {
     }
   };
 
-  const calculateGroupStats = (sourceList, filterKey) => {
+  const calculateGroupStats = (sourceList, filterKey, query = globalSearchQuery.value) => {
     const recordTypeMap = {
       musicianId: 'musician',
       projectId: 'project',
@@ -80,7 +83,7 @@ export function registerSidebarStatsFeature(context) {
     const allocations = new Map((settings.workflow?.allocations || []).map(link => [link.partId, link.scheduleId]));
     const logsOf = item => logsByPart.get(getWorkPartId(item, stage)) || [];
     const belongsToBlock = (item, block, index) => canonical
-      ? allocations.get(getWorkPartId(item, stage)) === block.scheduleId
+      ? matchesScheduleReference(block, item, stage, allocations.get(getWorkPartId(item, stage)))
       : block.templateId ? block.templateId === item.id : (item.sectionIndex || 0) === index;
     const blockLogs = new Map();
     const ownerGrouping = filterKey === 'musicianId' || filterKey === 'editorId';
@@ -103,11 +106,13 @@ export function registerSidebarStatsFeature(context) {
       });
 
     for (const item of currentSessionItems) for (const log of logsOf(item)) {
-      if (!blockLogs.has(log.scheduleId)) blockLogs.set(log.scheduleId, []);
-      blockLogs.get(log.scheduleId).push(log);
+      if (log.scheduleId == null) continue;
+      const id = String(log.scheduleId);
+      if (!blockLogs.has(id)) blockLogs.set(id, []);
+      blockLogs.get(id).push(log);
     }
 
-    const rawQuery = globalSearchQuery.value.trim().toLowerCase();
+    const rawQuery = query.trim().toLowerCase();
     const statusDefinitions = {
       '完成': ['completed'],
       finished: ['completed'],
@@ -351,7 +356,7 @@ export function registerSidebarStatsFeature(context) {
             return belongsToBlock(item, block, blockIndex);
           });
           const blockRecords = canonical
-            ? (blockLogs.get(block.scheduleId) || []).filter(log => !ownerGrouping || log.assigneeId === group.id)
+            ? (blockLogs.get(String(block.scheduleId)) || []).filter(log => !ownerGrouping || log.assigneeId === group.id)
             : itemsInBlock.map(item => item.records?.[currentRecordType]).filter(Boolean);
           const totalBreakSecs = blockRecords.reduce((sum, record) => sum + Math.max(0, Number(record.breakMinutes) || 0) * 60, 0);
           let totalGapSecs = 0;
@@ -403,6 +408,7 @@ export function registerSidebarStatsFeature(context) {
         assigneeId: ownerGrouping && group.id !== UNASSIGNED_ID ? group.id : '',
         isUnassigned: ownerGrouping && group.id === UNASSIGNED_ID,
         items: displayItems,
+        groupTrackCount: groupPoolItems.length,
         trackCount,
         scheduleCount,
         totalDuration: formatSecs(totalSecs),
@@ -454,19 +460,47 @@ export function registerSidebarStatsFeature(context) {
     });
     return [...people, { id: UNASSIGNED_ID, name: '待分配' + label, group: '', color: '#64748b' }];
   };
-  const musicianStats = computed(() => calculateGroupStats(owners('musicianId', '演奏员'), 'musicianId'));
-  const projectStats = computed(() => calculateGroupStats(owners('editorId', '剪辑员'), 'editorId'));
+  const musicians = computed(() => owners('musicianId', '演奏员'));
+  const editors = computed(() => owners('editorId', '剪辑员'));
+  const musicianStats = computed(() => calculateGroupStats(musicians.value, 'musicianId'));
+  const projectStats = computed(() => calculateGroupStats(editors.value, 'editorId'));
   const instrumentStats = computed(() => calculateGroupStats(settings.instruments, 'instrumentId'));
+
+  const statusByOwner = (stats) => new Map(stats.map(({ id, statusKey }) => [id, statusKey]));
+  const lookupOwnerStatus = (stats, people, filterKey) => {
+    const unfiltered = computed(() => statusByOwner(calculateGroupStats(people.value, filterKey, '')));
+    const visible = computed(() => statusByOwner(stats.value));
+    return owner => (globalSearchQuery.value.trim() ? unfiltered.value : visible.value).get(owner);
+  };
+  const recordingStatus = lookupOwnerStatus(musicianStats, musicians, 'musicianId');
+  const editingStatus = lookupOwnerStatus(projectStats, editors, 'editorId');
+  const getScheduleStatus = (task) => {
+    if (task.isCalendarEvent || (task.sessionId || 'S_DEFAULT') !== currentSessionId.value) return undefined;
+    const { stage, assigneeId } = getScheduleOwner(task);
+    const lookup = stage === 'edit' ? editingStatus : recordingStatus;
+    return lookup(assigneeId || UNASSIGNED_ID);
+  };
 
   const activeTaskCount = computed(() =>
     itemPool.value.filter((item) => (item.sessionId || 'S_DEFAULT') === currentSessionId.value).length,
   );
 
+  const sidebarFilters = createSidebarFilters({ itemPool, currentSessionId, getNameById });
   const currentSidebarList = computed(() => {
-    if (sidebarTab.value === 'project') return projectStats.value;
-    if (sidebarTab.value === 'instrument') return instrumentStats.value;
-    return musicianStats.value;
+    const rows = sidebarTab.value === 'project' ? projectStats.value
+      : sidebarTab.value === 'instrument' ? instrumentStats.value : musicianStats.value;
+    return sidebarFilters.apply(rows);
   });
+
+  if (selectedPoolIds) {
+    watch(() => sidebarFilters.count ? currentSidebarList.value : null, (visible) => {
+      if (!visible || selectedPoolIds.value.size === 0) return;
+      const visibleIds = new Set(visible.flatMap(stat => stat.items.map(item => item.id)));
+      for (const id of selectedPoolIds.value) {
+        if (!visibleIds.has(id)) selectedPoolIds.value.delete(id);
+      }
+    });
+  }
 
   const expandedStatsIds = reactive(new Set());
 
@@ -544,11 +578,13 @@ export function registerSidebarStatsFeature(context) {
 
   return {
     calculateGroupStats,
+    getScheduleStatus,
     musicianStats,
     projectStats,
     instrumentStats,
     activeTaskCount,
     currentSidebarList,
+    sidebarFilters,
     expandedStatsIds,
     toggleSort,
     getSortIcon,

@@ -1,4 +1,7 @@
 import { computed, reactive, ref } from 'vue';
+import { updateInstrumentDerivedName } from '../utils/workflow.js';
+import { commitWorkspaceChange } from '../domain/workspace-command.js';
+import { mergeInstrument } from '../domain/merge-instrument.js';
 
 export function registerSettingsFeature(context) {
   const { refs, state, utils, actions } = context;
@@ -467,14 +470,24 @@ export function registerSettingsFeature(context) {
       event.target.value = oldName;
       openConfirmModal(
         '合并条目',
-        `检测到 "${targetItem.name}" 已存在。\n确定要将 "${oldName}" 合并归入 "${targetItem.name}" 吗？\n\n⚠ 警告：\n1. "${oldName}" 下的所有任务将转移给 "${targetItem.name}"。\n2. "${oldName}" 将被永久删除。\n3. 此操作不可撤销。`,
+        `确定要将“${oldName}”合并到“${targetItem.name}”吗？关联任务会转移到目标条目。此操作可撤销。`,
         () => {
+          if (type === 'instrument') {
+            const result = commitWorkspaceChange({ settings, itemPool, scheduledTasks },
+              workspace => mergeInstrument(workspace, item.id, targetItem.id), { pushHistory, openAlertModal });
+            if (result.ok) openAlertModal('合并成功', `关联任务和 MIDI 映射已转移到“${targetItem.name}”。`);
+            return;
+          }
           itemPool.value.forEach((task) => {
-            if (task[idKey] === item.id) task[idKey] = targetItem.id;
+            if (task[idKey] === item.id) {
+              task[idKey] = targetItem.id;
+            }
             if (type === 'musician' && task.editorId === item.id) task.editorId = targetItem.id;
           });
           scheduledTasks.value.forEach((task) => {
-            if (task[idKey] === item.id) task[idKey] = targetItem.id;
+            if (task[idKey] === item.id) {
+              task[idKey] = targetItem.id;
+            }
             if (type === 'musician' && task.editorId === item.id) task.editorId = targetItem.id;
           });
 
@@ -496,6 +509,11 @@ export function registerSettingsFeature(context) {
       return;
     }
 
+    if (type === 'instrument') {
+      for (const task of [...itemPool.value, ...scheduledTasks.value]) {
+        if (String(task.instrumentId) === String(item.id)) updateInstrumentDerivedName(task, oldName, newName);
+      }
+    }
     item.name = newName;
     pushHistory();
   }

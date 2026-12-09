@@ -1,3 +1,8 @@
+import { computed, onMounted, onUnmounted, toRefs, watch } from 'vue';
+import { addMinutesToTime, parseTime } from '../utils/time.js';
+import { getTrackListSectionIndex } from '../utils/stable-schedule.js';
+import { peekItemSplitState } from '../utils/split-state.js';
+
 export const AppTrackListModal = {
   name: 'AppTrackListModal',
   props: {
@@ -7,11 +12,59 @@ export const AppTrackListModal = {
     },
   },
   setup(props) {
-    return props.ctx;
+    const ctx = props.ctx;
+    const docked = computed(() => ctx.isDesktopApp && ctx.trackListPinned);
+    const sectionFor = item => getTrackListSectionIndex(ctx.settings, item, ctx.trackListData.viewType, ctx.trackListData.schedules);
+    const partFor = item => peekItemSplitState(item, ctx.trackListData.viewType);
+    const recordFor = item => item.records?.[ctx.trackListData.viewType] || {};
+    const trackListRows = computed(() => {
+      const { schedules = [], items = [] } = ctx.trackListData || {};
+      const sections = new Map(schedules.map((schedule, index) => [index, { schedule, items: [] }]));
+      for (const item of items) {
+        const index = sectionFor(item);
+        if (!sections.has(index)) sections.set(index, { schedule: null, items: [] });
+        sections.get(index).items.push(item);
+      }
+      return [...sections].sort(([a], [b]) => a - b).flatMap(([sectionIndex, section]) => [
+        { key: 'section-' + sectionIndex, sectionIndex, schedule: section.schedule, item: null },
+        ...section.items.map(item => ({ key: 'track-' + item.id, item })),
+      ]);
+    });
+    const sectionTimeRange = schedule => {
+      const end = addMinutesToTime(schedule.startTime, Math.round(parseTime(schedule.estDuration) / 60));
+      return `${schedule.startTime}–${end}`;
+    };
+    const beginTrackListInteraction = () => { ctx.trackListInteracting = true; };
+    const endTrackListInteraction = () => { ctx.trackListInteracting = false; };
+    watch(() => [ctx.currentSessionId, ctx.scheduledTasks || []], ([sessionId, tasks]) => {
+      const active = ctx.trackListData?.taskRef;
+      if (!docked.value || !ctx.showTrackList || !active) return;
+      if (!tasks.some(task => task.scheduleId === active.scheduleId && (task.sessionId || 'S_DEFAULT') === sessionId)) {
+        ctx.showTrackList = false;
+      }
+    });
+    onMounted(() => {
+      if (!ctx.isDesktopApp) return;
+      window.addEventListener('pointerup', endTrackListInteraction, true);
+      window.addEventListener('pointercancel', endTrackListInteraction, true);
+      window.addEventListener('blur', endTrackListInteraction);
+    });
+    onUnmounted(() => {
+      if (!ctx.isDesktopApp) return;
+      window.removeEventListener('pointerup', endTrackListInteraction, true);
+      window.removeEventListener('pointercancel', endTrackListInteraction, true);
+      window.removeEventListener('blur', endTrackListInteraction);
+      endTrackListInteraction();
+    });
+    return { ...toRefs(ctx), docked, beginTrackListInteraction, trackListRows, sectionTimeRange, sectionFor, partFor, recordFor };
   },
   template: `
-<div v-if="showTrackList" class="modal-overlay" @click.self="showTrackList=false">
-    <div class="track-list-modal modal-window w-[450px] max-w-[90vw] max-h-[80vh] flex flex-col p-0 overflow-hidden animate-[fadeIn_0.1s]">
+<Teleport to="#desktop-track-list-slot" :disabled="!docked">
+<div v-if="showTrackList" :class="docked ? 'desktop-track-list-dock' : 'modal-overlay'" @click.self="!docked && (showTrackList=false)">
+    <div class="track-list-modal flex flex-col p-0 overflow-hidden"
+         :class="docked ? 'desktop-track-list-panel' : 'modal-window w-[450px] max-w-[90vw] max-h-[80vh] animate-[fadeIn_0.1s]'"
+         :role="docked ? 'region' : 'dialog'" :aria-modal="docked ? undefined : 'true'" aria-label="TrackList"
+         @pointerdown.capture="docked && beginTrackListInteraction()">
 
         <div class="track-list-header p-5 bg-white/50 dark:bg-black/20 backdrop-blur border-b border-glass-border dark:border-glass-borderDark flex justify-between items-center shrink-0 gap-4">
 
@@ -19,10 +72,13 @@ export const AppTrackListModal = {
                 <h3 class="font-bold text-lg truncate" :title="trackListData.name">
                     {{ trackListData.name }}
                 </h3>
+                <span v-if="docked && trackListData.stage" class="text-[10px] font-semibold tracking-wide opacity-60">
+                    {{ trackListData.stage === 'edit' ? 'EDIT' : 'REC' }}
+                </span>
 
                 <button @click="openRecInfoModal"
                         class="w-7 h-7 rounded-full bg-blue-500/10 hover:bg-blue-500 text-blue-600 hover:text-white flex items-center justify-center transition shadow-sm group shrink-0"
-                        :title="sidebarTab === 'musician' ? '填写录音信息 (Recording Info)' : '填写编辑信息 (Editing Info)'">
+                        :title="(trackListData.stage ? trackListData.stage === 'edit' : sidebarTab === 'project') ? '填写编辑信息 (Editing Info)' : '填写录音信息 (Recording Info)'">
                     <i class="fa-solid fa-clipboard-user text-xs"></i>
                 </button>
             </div>
@@ -50,7 +106,14 @@ export const AppTrackListModal = {
                     <i class="fa-solid fa-arrow-down-short-wide text-xs opacity-50 group-hover:opacity-100 group-hover:text-[#007aff] transition-all"></i>
                 </button>
 
+                <button v-if="isDesktopApp" type="button" @click="trackListPinned = !trackListPinned"
+                        class="w-8 h-8 flex items-center justify-center hover:bg-black/10 dark:hover:bg-white/10 rounded-full transition"
+                        :aria-label="docked ? '改为弹窗' : '固定到右侧'"
+                        :aria-pressed="Boolean(docked)" :title="docked ? '改为弹窗' : '固定到右侧'">
+                    <i class="fa-solid fa-thumbtack text-xs" aria-hidden="true" :class="docked ? 'text-blue-500' : 'opacity-50'"></i>
+                </button>
                 <button @click="showTrackList=false"
+                        aria-label="关闭 TrackList"
                         class="w-8 h-8 flex items-center justify-center hover:bg-black/10 dark:hover:bg-white/10 rounded-full transition">
                     ✕
                 </button>
@@ -59,41 +122,38 @@ export const AppTrackListModal = {
 
         <div ref="trackListContainerRef" class="p-3 overflow-y-auto flex-1 min-h-[100px] relative">
             <TransitionGroup name="list" tag="div" class="space-y-1 relative">
-                <template v-for="(item, index) in trackListData.items" :key="item.id">
+                <template v-for="{ key, item, schedule, sectionIndex } in trackListRows" :key="key">
 
-                    <div v-if="index === 0 || (index > 0 && item.sectionIndex !== trackListData.items[index-1].sectionIndex)"
-                         :key="'div-sec-' + item.sectionIndex"
-                         :id="'sec-divider-' + item.sectionIndex"
+                    <div v-if="!item"
+                         :id="'sec-divider-' + sectionIndex"
                          class="py-3 flex items-center gap-3 select-none group/divider transition-opacity duration-0"
-                         :class="{ 'opacity-0': draggingSectionIndex === item.sectionIndex }">
+                         :class="{ 'opacity-0': draggingSectionIndex === sectionIndex }">
 
                         <div class="h-px bg-black/10 dark:bg-white/10 flex-1 group-hover/divider:bg-[#007aff]/50 transition-colors"></div>
 
                         <div class="px-3 py-1.5 rounded-full bg-black/5 dark:bg-white/10 border border-black/5 dark:border-white/5 flex items-center gap-2 text-[10px] font-bold transition-all shadow-sm touch-none"
-                             :class="index === 0
+                             :class="!schedule || sectionIndex <= 0
                     ? 'cursor-default opacity-80'
                     : 'cursor-ns-resize opacity-60 group-hover/divider:opacity-100 group-hover/divider:text-[#007aff] group-hover/divider:bg-[#007aff]/10'"
-                             @mousedown="index > 0 && startDividerDrag($event, item.sectionIndex)"
-                             @touchstart.prevent.stop="index > 0 && startDividerDrag($event, item.sectionIndex)">
+                             @mousedown="schedule && sectionIndex > 0 && startDividerDrag($event, sectionIndex)"
+                             @touchstart.prevent.stop="schedule && sectionIndex > 0 && startDividerDrag($event, sectionIndex)">
 
-                            <i v-if="index > 0" class="fa-solid fa-grip-lines-vertical mr-1 opacity-50"></i>
+                            <i v-if="schedule && sectionIndex > 0" class="fa-solid fa-grip-lines-vertical mr-1 opacity-50"></i>
 
                             <i class="fa-regular fa-calendar"></i>
 
                             <span>
-                    {{ trackListData.schedules[item.sectionIndex] ? trackListData.schedules[item.sectionIndex].date.split('-').slice(1).join('/') : \`Session \${item.sectionIndex + 1}\` }}
-                    <span class="opacity-50 ml-1 font-mono">
-                        ({{ trackListData.schedules[item.sectionIndex]?.startTime }})
-                    </span>
-                </span>
+                                {{ schedule ? schedule.date.split('-').slice(1).join('/') : (sectionIndex < 0 ? '待排期' : 'Session ' + (sectionIndex + 1)) }}
+                                <span v-if="schedule" class="opacity-50 ml-1 font-mono">{{ sectionTimeRange(schedule) }}</span>
+                            </span>
                         </div>
                         <div class="h-px bg-black/10 dark:bg-white/10 flex-1 group-hover/divider:bg-[#007aff]/50 transition-colors"></div>
                     </div>
 
-                    <div :id="'track-item-' + item.id"
+                    <div v-else :id="'track-item-' + item.id"
                          class="track-card p-2.5 rounded-lg border border-transparent hover:border-white/10 transition-colors relative flex flex-col gap-2 mb-2 group transition-all duration-300"
                          :class="[
-                             item.sectionIndex === trackListData.currentSectionIndex
+                             sectionFor(item) === trackListData.currentSectionIndex
                                  ? 'bg-black/5 dark:bg-white/10'
                                  : 'bg-black/[0.02] dark:bg-white/[0.02] opacity-60 hover:opacity-100',
                              item.isSkipped ? '!opacity-50 grayscale' : ''
@@ -126,7 +186,7 @@ export const AppTrackListModal = {
                                 :class="{'!opacity-100': item.isSkipped}"> <i class="fa-solid fa-trash-can text-[10px]"></i>
                         </button>
 
-                        <button v-if="!item.isSkipped && item.musicDuration && item.musicDuration !== '00:00'"
+                        <button v-if="!item.isSkipped && partFor(item).musicDuration && partFor(item).musicDuration !== '00:00'"
                                 @click.stop="openSplitSlider(item)"
                                 title="拆分任务：录了一半，剩下的下次录"
                                 class="absolute top-1 right-8 w-6 h-6 flex items-center justify-center rounded-md text-gray-400/50 hover:text-orange-500 hover:bg-orange-500/10 transition-all z-20 cursor-pointer sm:opacity-0 sm:group-hover:opacity-100">
@@ -147,13 +207,14 @@ export const AppTrackListModal = {
                                         {{
                                             (trackListData.viewType || sidebarTab) === 'instrument'
                                                     ? getNameById(item.musicianId, 'musician')
-                                                    : (item.name || getNameById(item.instrumentId, 'instrument'))
+                                                    : (item.instrumentId ? getNameById(item.instrumentId, 'instrument') : (item.name || '未选择'))
                                         }}
                                     </span>
 
-                                    <span v-if="item.splitTag"
-                                          class="text-[9px] px-1 py-0.5 rounded-sm font-mono font-bold uppercase tracking-wider shrink-0 bg-red-500/10 text-red-500 no-underline inline-block">
-                                        {{ item.splitTag }}
+                                    <span v-if="partFor(item).splitTag"
+                                          class="split-part-badge" :title="'已拆分 · ' + partFor(item).splitTag">
+                                        <span aria-hidden="true">✂︎</span>
+                                        {{ partFor(item).splitTag }}
                                     </span>
 
                                     <span v-if="item.orchestration && !isPercussionGroup(item) && !isStringGroup(item)"
@@ -179,32 +240,21 @@ export const AppTrackListModal = {
         </template>
     </span>
 
-                                    <span v-if="item.musicDuration && item.musicDuration !== '00:00'"
+                                    <span v-if="partFor(item).musicDuration && partFor(item).musicDuration !== '00:00'"
                                           class="text-[10px] font-mono font-bold text-gray-500 dark:text-gray-400 opacity-60 shrink-0 ml-2">
-        {{ item.musicDuration }}
+        {{ partFor(item).musicDuration }}
     </span>
                                 </div>
                             </div>
                         </div>
-
-                        <div class="track-work-attempt flex flex-wrap items-center gap-2 text-xs" @click.stop>
-                            <select v-if="workAttempts(item).length" :value="item.records[trackListData.viewType].workLogId || ''" @change="selectWorkAttempt(item, $event.target.value)" aria-label="选择工作记录" class="glass-input h-8 min-w-0 flex-1 text-xs">
-                                <option value="" disabled>选择历史记录</option>
-                                <option v-for="attempt in workAttempts(item)" :key="attempt.id" :value="attempt.id">第 {{ attempt.attemptNumber }} 次 · {{ attempt.date || '日期未记录' }} · {{ attempt.actualDuration || '未计时' }}</option>
-                            </select>
-                            <span v-else class="text-gray-500 flex-1">暂无工作记录</span>
-                            <button @click="startNewWorkAttempt(item)" class="px-2 py-1.5 rounded-lg text-blue-600 dark:text-blue-400 bg-blue-500/10">＋ 新增{{ trackListData.viewType === 'project' ? '剪辑' : '录音' }} / 返工</button>
-                            <input type="date" :value="item.records[trackListData.viewType].date || ''" @change="item.records[trackListData.viewType].date = $event.target.value; saveWorkAttempt(item)" aria-label="工作记录日期" class="glass-input h-8 text-xs w-32">
-                        </div>
-
 
                         <div class="track-time-row flex items-center gap-2 bg-white/50 dark:bg-black/20 rounded-md p-1.5 border border-black/5 dark:border-white/5 transition-opacity duration-200"
                              :class="{'opacity-20 pointer-events-none select-none': item.isSkipped}">
 
                             <div class="track-time-field flex items-center gap-1 flex-1">
                                 <input type="time" aria-label="开始时间"
-                                       v-model="item.records[trackListData.viewType].recStart"
-                                       @change="calcTrackDiff(item)"
+                                       :value="recordFor(item).recStart || ''"
+                                       @change="updateTrackTime(item, 'recStart', $event.target.value)"
                                        class="glass-input flex-1 h-7 text-xs text-center font-mono bg-white/60 dark:bg-black/30 focus:bg-white dark:focus:bg-black/50 rounded-md transition-colors p-0 cursor-text">
 
                                 <button @click="setTrackNow(item, 'start')" title="设为当前时间"
@@ -215,11 +265,11 @@ export const AppTrackListModal = {
 
                             <button @click="setTrackBreak(item)"
                                     class="h-6 min-w-[20px] px-1 flex items-center justify-center rounded cursor-pointer transition hover:bg-black/5 dark:hover:bg-white/10 group/break"
-                                    :title="item.records[trackListData.viewType].breakMinutes > 0 ? \`已扣除 \${item.records[trackListData.viewType].breakMinutes} 分钟休息\` : '设置休息时间'">
+                                    :title="recordFor(item).breakMinutes > 0 ? \`已扣除 \${recordFor(item).breakMinutes} 分钟休息\` : '设置休息时间'">
 
-                                <div v-if="item.records[trackListData.viewType].breakMinutes > 0"
+                                <div v-if="recordFor(item).breakMinutes > 0"
                                      class="flex items-center gap-0.5 text-[9px] font-bold text-orange-500">
-                                    <span>-{{ item.records[trackListData.viewType].breakMinutes }}m</span>
+                                    <span>-{{ recordFor(item).breakMinutes }}m</span>
                                 </div>
 
                                 <span v-else
@@ -228,8 +278,8 @@ export const AppTrackListModal = {
 
                             <div class="track-time-field flex items-center gap-1 flex-1">
                                 <input type="time" aria-label="结束时间"
-                                       v-model="item.records[trackListData.viewType].recEnd"
-                                       @change="calcTrackDiff(item)"
+                                       :value="recordFor(item).recEnd || ''"
+                                       @change="updateTrackTime(item, 'recEnd', $event.target.value)"
                                        class="glass-input flex-1 h-7 text-xs text-center font-mono bg-white/60 dark:bg-black/30 focus:bg-white dark:focus:bg-black/50 rounded-md transition-colors p-0 cursor-text">
 
                                 <button @click="setTrackNow(item, 'end')" title="设为当前时间"
@@ -239,17 +289,17 @@ export const AppTrackListModal = {
                             </div>
 
                             <button @click="clearTrackTime(item)"
-                                    :disabled="!item.records[trackListData.viewType].workLogId && !item.records[trackListData.viewType].recStart && !item.records[trackListData.viewType].recEnd"
-                                    title="作废当前记录（可撤销），其他次数保留"
+                                    :disabled="!recordFor(item).workLogId && !recordFor(item).recStart && !recordFor(item).recEnd"
+                                    title="作废当前记录（可撤销）"
                                     class="w-7 h-7 ml-1 flex items-center justify-center rounded-md transition shrink-0"
-                                    :class="(!item.records[trackListData.viewType].recStart && !item.records[trackListData.viewType].recEnd) ? 'opacity-20 cursor-default text-gray-400' : 'text-gray-400 hover:text-red-500 hover:bg-red-500/10 cursor-pointer'">
+                                    :class="(!recordFor(item).recStart && !recordFor(item).recEnd) ? 'opacity-20 cursor-default text-gray-400' : 'text-gray-400 hover:text-red-500 hover:bg-red-500/10 cursor-pointer'">
                                 <i class="fa-solid fa-eraser text-xs"></i>
                             </button>
 
                             <div class="w-px h-5 bg-black/10 dark:bg-white/10 mx-1"></div>
 
                             <div class="flex flex-col items-end min-w-[50px] leading-none gap-1">
-                                <input :value="item.records[trackListData.viewType].actualDuration || ''" @change="item.records[trackListData.viewType].actualDuration = $event.target.value; saveWorkAttempt(item)" aria-label="本次实际耗时" placeholder="00:00:00" class="w-20 bg-transparent outline-none focus:ring-1 focus:ring-blue-500 text-right font-mono text-xs font-bold text-indigo-500">
+                                <input :value="recordFor(item).actualDuration || ''" @change="updateTrackTime(item, 'actualDuration', $event.target.value)" aria-label="本次实际耗时" placeholder="00:00:00" class="w-20 bg-transparent outline-none focus:ring-1 focus:ring-blue-500 text-right font-mono text-xs font-bold text-indigo-500">
 
                                 <div class="flex items-center gap-1" title="效率比值">
                                     <span class="text-[8px] opacity-40 uppercase">EFF</span>
@@ -263,45 +313,18 @@ export const AppTrackListModal = {
                     </div>
                 </template>
 
-                <template v-if="trackListData.items.length > 0">
-                    <template v-for="secIndex in (trackListData.totalSections - 1)" :key="'end-div-'+secIndex">
-                        <div v-if="secIndex > trackListData.items[trackListData.items.length-1].sectionIndex"
-                             :id="'sec-divider-' + secIndex"
-                             class="py-3 flex items-center gap-3 select-none group/divider transition-opacity duration-0"
-                             :class="{ 'opacity-0': draggingSectionIndex === secIndex }">
-
-                            <div class="h-px bg-black/10 dark:bg-white/10 flex-1 group-hover/divider:bg-[#007aff]/50 transition-colors"></div>
-
-                            <div class="px-3 py-1.5 rounded-full bg-black/5 dark:bg-white/10 border border-black/5 dark:border-white/5 flex items-center gap-2 text-[10px] font-bold opacity-60 group-hover/divider:opacity-100 group-hover/divider:text-[#007aff] group-hover/divider:bg-[#007aff]/10 transition-all shadow-sm cursor-ns-resize touch-none"
-                                 @mousedown="startDividerDrag($event, secIndex)"
-                                 @touchstart.prevent.stop="startDividerDrag($event, secIndex)">
-                                <i class="fa-solid fa-grip-lines-vertical mr-1 opacity-50"></i>
-                                <i class="fa-regular fa-calendar"></i>
-                                <span>
-                                  {{ trackListData.schedules[secIndex] ? trackListData.schedules[secIndex].date.split('-').slice(1).join('/') : \`Session \${secIndex + 1}\`
-                                }}
-                                    <span class="opacity-50 ml-1 font-mono">
-                                        ({{ trackListData.schedules[secIndex]?.startTime }})
-                                    </span>
-                                </span>
-                            </div>
-
-                            <div class="h-px bg-black/10 dark:bg-white/10 flex-1 group-hover/divider:bg-[#007aff]/50 transition-colors"></div>
-                        </div>
-                    </template>
-                </template>
-
             </TransitionGroup>
         </div>
 
         <div class="p-4 border-t border-glass-border dark:border-glass-borderDark bg-gray-50/50 dark:bg-white/5 shrink-0 flex justify-between items-center">
 
-            <button @click="deleteCurrentSchedule"
+            <button @click="deleteCurrentSchedule" aria-label="删除日程块"
                     class="px-4 py-2 rounded-lg bg-red-500/10 hover:bg-red-500 text-red-600 hover:text-white border border-red-500/20 transition text-xs font-bold flex items-center gap-2 shadow-sm">
                 <i class="fa-solid fa-trash-can"></i> DELETE
             </button>
         </div>
     </div>
 </div>
+</Teleport>
   `,
 };

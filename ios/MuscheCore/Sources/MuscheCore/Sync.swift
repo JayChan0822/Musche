@@ -1,11 +1,10 @@
 import Foundation
 
-/// M1 数据层的乐观锁版本冲突逻辑，直译自 auth.js 的 saveToCloud（清单「坑 #11」）。
 public enum Sync {
 
-    /// 云端版本比本地新 → 冲突，不得覆盖（多设备互相覆盖的防线）。
+    /// 只有与本机基线一致的云端版本才能接收写入。
     public static func shouldConflict(localVersion: Int, cloudVersion: Int) -> Bool {
-        cloudVersion > localVersion
+        cloudVersion != localVersion
     }
 
     /// 保存成功后的版本号：+1。
@@ -19,12 +18,46 @@ public enum Sync {
         case conflict(cloudVersion: Int)
     }
 
-    /// 纯逻辑：尝试保存。冲突返回 .conflict；否则返回 .saved(version+1)。
-    /// 注意：真实链路是「先读云端 version 再写」，这里把「读到的云端 version」作为入参。
+    /// 计算下一版本。调用方写入时还要比较服务端的基线。
     public static func attemptSave(localVersion: Int, cloudVersion: Int) -> SaveResult {
         if shouldConflict(localVersion: localVersion, cloudVersion: cloudVersion) {
             return .conflict(cloudVersion: cloudVersion)
         }
         return .saved(newVersion: nextVersion(localVersion))
+    }
+
+    public enum LegacyWorkspaceError: LocalizedError, Equatable {
+        case unsupportedSchema(Int)
+        case duplicateRows
+
+        public var errorDescription: String? {
+            switch self {
+            case .unsupportedSchema:
+                return "此数据已升级到新版工作流，请使用新版网页端。当前 iOS 版本不会保存或覆盖此数据。"
+            case .duplicateRows:
+                return "云端工作区返回了多条记录，已暂停读写。"
+            }
+        }
+    }
+
+    public static func decodeLegacyWorkspaceRows(_ data: Data) throws -> UserData? {
+        let rows = try JSONDecoder().decode([LegacyWorkspaceRow].self, from: data)
+        guard rows.count <= 1 else { throw LegacyWorkspaceError.duplicateRows }
+        return rows.first?.workspace
+    }
+
+    private struct LegacyWorkspaceRow: Decodable {
+        private enum CodingKeys: String, CodingKey { case content, version }
+        private struct Schema: Decodable { let schemaVersion: Int? }
+        let workspace: UserData
+
+        init(from decoder: Decoder) throws {
+            let row = try decoder.container(keyedBy: CodingKeys.self)
+            // Check the original envelope before the legacy model can discard newer fields.
+            let schema = try row.decode(Schema.self, forKey: .content).schemaVersion ?? 0
+            guard schema <= 9 else { throw LegacyWorkspaceError.unsupportedSchema(schema) }
+            let content = try row.decode(CloudContent.self, forKey: .content)
+            workspace = try UserData(cloudContent: content, version: row.decode(Int.self, forKey: .version))
+        }
     }
 }

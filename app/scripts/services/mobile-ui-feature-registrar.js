@@ -3,7 +3,7 @@ import { registerMobileUiFeature } from '../features/mobile-ui.js';
 export function wireMobileUiFeature(assembly) {
     const {
         isMobile,
-        isSidebarOpen,
+        isDesktopApp,
         showMobileMenu,
         showProfileMenu,
         activeDropdown,
@@ -14,7 +14,7 @@ export function wireMobileUiFeature(assembly) {
     return registerMobileUiFeature({
         refs: {
             isMobile,
-            isSidebarOpen,
+            isDesktopApp,
             showMobileMenu,
             showProfileMenu,
             activeDropdown,
@@ -25,6 +25,7 @@ export function wireMobileUiFeature(assembly) {
             storageService,
         },
         actions: {
+            setSidebarCompact: assembly.features.sidebar.setSidebarCompact,
             handlePageUnload: (...args) => assembly.features.auth.handlePageUnload(...args),
         },
     });

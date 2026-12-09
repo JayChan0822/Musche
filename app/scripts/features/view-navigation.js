@@ -37,7 +37,7 @@ export function registerViewNavigationFeature(context) {
       // 跳转定位（任务/今天）时把视图切换动画设为无位移淡入，
       // 避免与定位滚动叠加打架；延迟绑定到 main-view-navigation 的 ref。
       setViewTransitionName: (name) => { applyViewTransitionName?.(name); },
-      openMobileDayView: (dateStr) => { applyOpenMobileDayView?.(dateStr); },
+      openMobileDayView: (dateStr, options) => { applyOpenMobileDayView?.(dateStr, options); },
     },
   });
 
@@ -92,8 +92,8 @@ export function registerViewNavigationFeature(context) {
       getTasksForDate: calendarViewFeature.getTasksForDate,
     },
   });
-  applyOpenMobileDayView = (dateStr) => {
-    mobileDayViewFeature.openDayView(dateStr);
+  applyOpenMobileDayView = (dateStr, options) => {
+    mobileDayViewFeature.openDayView(dateStr, options);
   };
 
   return {
@@ -120,6 +120,7 @@ export function registerViewNavigationFeature(context) {
     jumpToToday: calendarViewFeature.jumpToToday,
     isToday: calendarViewFeature.isToday,
     smartScrollToTask: calendarViewFeature.smartScrollToTask,
+    mobileBookingFocus: calendarViewFeature.mobileBookingFocus,
     activeMonthKey: calendarViewFeature.activeMonthKey,
     viewTransitionName: mainViewNavigationFeature.viewTransitionName,
     switchView: mainViewNavigationFeature.switchView,

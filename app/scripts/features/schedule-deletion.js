@@ -1,7 +1,9 @@
-import { hasStableScheduleLinks, resolveItemSchedule, unlinkSchedule } from '../utils/stable-schedule.js';
+import { assignItemSchedule, hasStableScheduleLinks, removeScheduledBlock, resolveItemSchedule } from '../utils/stable-schedule.js';
 import { stageStatus } from '../utils/workflow.js';
-import { scheduleContext, scheduleMatches, itemMatchesSchedule } from '../utils/schedule-context.js';
+import { bookingsInGroup, planBookingRemoval } from '../domain/booking-operations.js';
+import { findScheduledBlock, isSameScheduledBlock as isSameSchedule, scheduleSessionId as sessionOf, scheduleContext, scheduleMatches, itemMatchesSchedule } from '../utils/schedule-context.js';
 import { peekItemSplitState, setItemSplitState } from '../utils/split-state.js';
+
 export function registerScheduleDeletionFeature(context) {
   const { refs, state, actions } = context;
   const {
@@ -10,13 +12,13 @@ export function registerScheduleDeletionFeature(context) {
     currentSessionId,
     trackListData,
     showTrackList,
-    sidebarTab,
   } = refs;
   const { musicianStats, projectStats, instrumentStats, settings } = state;
   const {
-    openAlertModal,
+    openAlertModal = () => {},
     pushHistory,
-    autoUpdateEfficiency,
+    openTrackListForTask = () => {},
+    restoreSplitTime = () => false,
   } = actions;
 
   const isResourceCompleted = (task) => {
@@ -53,91 +55,77 @@ export function registerScheduleDeletionFeature(context) {
     return stat && stat.statusKey === 'completed';
   };
 
-  const clearPoolRecord = (templateId, schedule, preserveRecords = false) => {
-    if (schedule) unlinkSchedule(settings, itemPool.value, schedule);
-    if (preserveRecords || hasStableScheduleLinks(settings)) return;
-    if (!templateId) return;
-
-    const poolItem = itemPool.value.find((item) => item.id === templateId);
-    if (poolItem && poolItem.records) {
-      [scheduleContext(schedule || { stage: sidebarTab.value === 'project' ? 'edit' : 'rec' }).view].forEach((type) => {
-        if (poolItem.records[type]) {
-          poolItem.records[type].actualDuration = '';
-          poolItem.records[type].recStart = '';
-          poolItem.records[type].recEnd = '';
-          poolItem.records[type].breakMinutes = 0;
-        }
-      });
-
-      const ctx = scheduleContext(schedule || { stage: sidebarTab.value === 'project' ? 'edit' : 'rec' });
-      const ownerId = ctx.stage === 'edit' ? poolItem.editorId : poolItem.musicianId;
-      if (ownerId) autoUpdateEfficiency(ownerId, ctx.view);
+  const compactLegacySections = (booking) => {
+    const { view } = scheduleContext(booking);
+    const group = bookingsInGroup(scheduledTasks.value, booking);
+    const removedIndex = group.indexOf(booking);
+    if (removedIndex < 0) return;
+    for (const item of itemPool.value) {
+      if (sessionOf(item) !== sessionOf(booking) || !itemMatchesSchedule(item, booking)) continue;
+      const { sectionIndex } = peekItemSplitState(item, view);
+      if (sectionIndex >= removedIndex) {
+        setItemSplitState(item, view, { sectionIndex: sectionIndex === removedIndex ? -1 : sectionIndex - 1 });
+      }
     }
   };
 
-  const clearAggregateRecords = (task, preserveRecords = false) => {
-    if (hasStableScheduleLinks(settings)) {
-      unlinkSchedule(settings, itemPool.value, task);
-      return;
+  const removeBooking = (reference, { toPool = false, expectedBlock } = {}) => {
+    if (!reference) return false;
+    const live = findScheduledBlock(scheduledTasks.value, reference.scheduleId, sessionOf(reference));
+    if (!live || (expectedBlock && expectedBlock !== live) ||
+        (currentSessionId && sessionOf(live) !== (currentSessionId.value || 'S_DEFAULT'))) return false;
+    if (isResourceCompleted(live)) {
+      if (toPool) openAlertModal('操作被拒绝', '该任务所属对象已处于【完成】状态，禁止移回任务池。');
+      else openAlertModal('无法删除', '该任务处于【完成】保护状态。请先将对应阶段的状态改为“进行中”。');
+      return false;
     }
-    const ctx = scheduleContext(task);
-    const viewType = ctx.view;
-    const activeSessionId = currentSessionId?.value || 'S_DEFAULT';
-    const relatedSchedules = scheduledTasks.value
-      .filter((schedule) => (
-        (schedule.sessionId || 'S_DEFAULT') === activeSessionId &&
-        scheduleMatches(schedule, task)
-      ))
-      .sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.startTime || '').localeCompare(b.startTime || ''));
 
-    const sectionIndex = relatedSchedules.findIndex((schedule) => schedule.scheduleId === task.scheduleId);
-    if (sectionIndex === -1) return;
-
-    const changedOwners = new Set();
-    itemPool.value.forEach((item) => {
-      if ((item.sessionId || 'S_DEFAULT') !== activeSessionId || !itemMatchesSchedule(item, task)) return;
-      const splitState = peekItemSplitState(item, viewType);
-
-      if (!preserveRecords && splitState.sectionIndex === sectionIndex && item.records && item.records[viewType]) {
-        const record = item.records[viewType];
-        if (record.actualDuration || record.recStart) {
-          record.actualDuration = '';
-          record.recStart = '';
-          record.recEnd = '';
-          record.breakMinutes = 0;
-          const owner = ctx.stage === 'edit' ? item.editorId : item.musicianId;
-          if (owner) changedOwners.add(owner);
+    const plan = !toPool && hasStableScheduleLinks(settings)
+      ? planBookingRemoval(settings, itemPool.value, scheduledTasks.value, live)
+      : null;
+    if (plan) {
+      const { original, moves, children, stage, view, section } = plan;
+      const removed = new Set();
+      for (const { item, mergeInto, returnScheduleIds } of moves) {
+        if (mergeInto && mergeInto !== item && resolveItemSchedule(settings, mergeInto, view, [original, live]) &&
+            restoreSplitTime(item, { viewType: view, notify: false })) {
+          removed.add(item);
+        } else if (peekItemSplitState(item, view).active) {
+          assignItemSchedule(settings, item, view, original, section, returnScheduleIds);
         }
       }
-
-      if (splitState.sectionIndex > sectionIndex) {
-        setItemSplitState(item, viewType, { sectionIndex: splitState.sectionIndex - 1 });
+      if (removed.size) itemPool.value = itemPool.value.filter(item => !removed.has(item));
+      const childIds = new Set(children.map(block => String(block.scheduleId)));
+      for (const block of children) block.splitFromScheduleId = original.scheduleId;
+      for (const allocation of settings.workflow.allocations) {
+        const path = allocation.returnScheduleIds;
+        if (allocation.sessionId === sessionOf(live) && allocation.stage === stage && path?.length &&
+            childIds.has(String(allocation.scheduleId)) && String(path[0]) === String(live.scheduleId)) {
+          allocation.returnScheduleIds = path.slice(1);
+        }
       }
-    });
+    } else if (!hasStableScheduleLinks(settings) && !live.templateId) {
+      compactLegacySections(live);
+    }
 
-    changedOwners.forEach((owner) => autoUpdateEfficiency(owner, viewType));
+    scheduledTasks.value = removeScheduledBlock(settings, itemPool.value, scheduledTasks.value, live);
+    pushHistory();
+    const active = showTrackList?.value && trackListData?.value?.taskRef;
+    if (active && sessionOf(active) === sessionOf(live) && scheduleMatches(active, live)) {
+      const remaining = isSameSchedule(active, live) ? plan?.original : active;
+      if (remaining) openTrackListForTask(remaining, { scroll: false });
+      else showTrackList.value = false;
+    }
+    return true;
   };
 
   const deleteCurrentSchedule = () => {
-    const taskToDelete = trackListData.value.taskRef;
-    if (!taskToDelete) return;
-
-    if (isResourceCompleted(taskToDelete)) {
-      return openAlertModal('无法删除', '当前归属对象（人员/项目/乐器）已标记为【完成】。\n\n为防止误操作，请先将对应阶段的完成状态改为“进行中”后再尝试删除；旧数据需先清除该阶段的实际记录。');
-    }
-
-    unlinkSchedule(settings, itemPool.value, taskToDelete);
-    if (!taskToDelete.templateId) clearAggregateRecords(taskToDelete, true);
-
-    scheduledTasks.value = scheduledTasks.value.filter((task) => task.scheduleId !== taskToDelete.scheduleId);
-    showTrackList.value = false;
-    pushHistory();
+    return removeBooking(trackListData.value?.taskRef);
   };
 
   return {
     isResourceCompleted,
     deleteCurrentSchedule,
-    clearPoolRecord,
-    clearAggregateRecords,
+    removeBooking,
   };
 }

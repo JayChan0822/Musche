@@ -1,6 +1,7 @@
-import { hasStableScheduleLinks, projectItemSection, resolveItemSchedule } from '../utils/stable-schedule.js';
+import { hasStableScheduleLinks } from '../utils/stable-schedule.js';
 import { setItemSplitState } from '../utils/split-state.js';
-import { scheduleContext, scheduleMatches, itemMatchesSchedule } from '../utils/schedule-context.js';
+import { isSameScheduledBlock, scheduleContext, scheduleMatches, scheduleSessionId } from '../utils/schedule-context.js';
+import { bookingsInGroup, splitBooking, tracksInBookingGroup } from '../domain/booking-operations.js';
 export function registerScheduleTaskActivationFeature(context) {
   const { refs, utils, actions = {}, state = {} } = context;
   const { settings } = state;
@@ -13,7 +14,6 @@ export function registerScheduleTaskActivationFeature(context) {
     showTrackList,
     trackListContainerRef,
   } = refs;
-  const { parseTime, formatSecs } = utils;
   const {
     isContextSwitchingActive = () => false,
     isTaskGhost = () => false,
@@ -58,53 +58,38 @@ export function registerScheduleTaskActivationFeature(context) {
   };
 
   const splitTaskAtEvent = (event, task) => {
+    if (currentSessionId && scheduleSessionId(task) !== (currentSessionId.value || 'S_DEFAULT')) return;
+    if (task.isCalendarEvent || event.target?.closest('.resize-handle')) return;
     const rect = event.currentTarget.getBoundingClientRect();
-    const clickY = event.clientY - rect.top;
-    const splitM = Math.round((clickY / pxPerMin.value) / 30) * 30;
-    const totalSeconds = parseTime(task.estDuration);
-    if (splitM * 60 >= totalSeconds || splitM <= 0) return;
-
-    const firstTask = JSON.parse(JSON.stringify(task));
-    firstTask.scheduleId = task.scheduleId;
-    firstTask.estDuration = formatSecs(splitM * 60);
-
-    const secondTask = JSON.parse(JSON.stringify(task));
-    secondTask.scheduleId = getNow() + 1;
-    const [hours, minutes] = task.startTime.split(':').map(Number);
-    const secondStartMins = hours * 60 + minutes + splitM;
-    secondTask.startTime = `${Math.floor(secondStartMins / 60)}:${String(secondStartMins % 60).padStart(2, '0')}`;
-    secondTask.estDuration = formatSecs(totalSeconds - splitM * 60);
-
-    scheduledTasks.value = scheduledTasks.value.filter((scheduledTask) => scheduledTask.scheduleId !== task.scheduleId);
-    scheduledTasks.value.push(firstTask, secondTask);
+    const next = splitBooking(scheduledTasks.value, task, (event.clientY - rect.top) / pxPerMin.value, getNow() + 1, utils);
+    if (!next) return;
+    scheduledTasks.value = next;
     pushHistory();
+    const active = showTrackList?.value && trackListData.value?.taskRef;
+    if (active && (active.sessionId || 'S_DEFAULT') === (task.sessionId || 'S_DEFAULT') && scheduleMatches(active, task)) {
+      openTrackListForTask(active, { scroll: false });
+    }
   };
 
-  const openTrackListForTask = (task) => {
-    const currentSchedule = scheduledTasks.value.find((scheduledTask) => scheduledTask.scheduleId === task.scheduleId);
+  const openTrackListForTask = (task, { scroll = true } = {}) => {
+    const currentSchedule = scheduledTasks.value.find(block => isSameScheduledBlock(block, task));
     if (!currentSchedule) return;
+    task = currentSchedule;
 
     const ctx = scheduleContext(task);
     const blockType = ctx.view;
     const filterId = ctx.id;
-    const relatedSchedules = scheduledTasks.value
-      .filter((entry) => (entry.sessionId || 'S_DEFAULT') === currentSessionId.value && scheduleMatches(entry, task))
-      .sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime));
-    const currentSectionIndex = relatedSchedules.findIndex((entry) => entry.scheduleId === task.scheduleId);
+    if (scheduleSessionId(task) !== currentSessionId.value) return;
+    const relatedSchedules = bookingsInGroup(scheduledTasks.value, task);
+    const currentSectionIndex = relatedSchedules.findIndex(entry => isSameScheduledBlock(entry, task));
     const totalSections = relatedSchedules.length;
     const viewType = normalizeSplitViewType(blockType);
-    const poolItems = itemPool.value.filter((item) => (
-      (item.sessionId || 'S_DEFAULT') === currentSessionId.value && isItemVisibleForView(item, viewType) &&
-      (hasStableScheduleLinks(settings) ? !!resolveItemSchedule(settings, item, viewType, relatedSchedules) : itemMatchesSchedule(item, task))
-    ));
+    const stableLinks = hasStableScheduleLinks(settings);
+    const poolItems = tracksInBookingGroup(settings, itemPool.value, task, relatedSchedules, item => isItemVisibleForView(item, viewType));
 
-    poolItems.forEach((item) => {
+    if (!stableLinks) poolItems.forEach((item) => {
       ensureItemRecords(item);
       syncItemForView(item, viewType);
-      if (hasStableScheduleLinks(settings)) {
-        projectItemSection(settings, item, viewType, relatedSchedules);
-        return;
-      }
       if (item.sectionIndex === undefined) item.sectionIndex = 0;
       if (item.sectionIndex >= totalSections) item.sectionIndex = totalSections - 1;
       setItemSplitState(item, viewType, { sectionIndex: item.sectionIndex });
@@ -124,7 +109,7 @@ export function registerScheduleTaskActivationFeature(context) {
     autoSortTrackList();
     showTrackList.value = true;
     preloadTrackList();
-    scrollTrackListToCurrentSection();
+    if (scroll) scrollTrackListToCurrentSection();
   };
 
   const handleTaskDblClick = (event, task) => {

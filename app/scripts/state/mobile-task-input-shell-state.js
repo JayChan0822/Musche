@@ -5,6 +5,7 @@ export const createMobileTaskInputShellState = defineShellState('createMobileTas
         'refs.activeDropdown',
         'helpers.filteredOptions',
         'refs.isMobile',
+        'features.quickAdd.hasExistingQuickAddTask',
     ],
     models: [
         'refs.showMobileTaskInput',

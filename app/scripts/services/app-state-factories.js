@@ -18,8 +18,7 @@ import { createStandaloneOverlaysShellState } from '../state/standalone-overlays
 import { createTrackListModalShellState } from '../state/track-list-modal-shell-state.js';
 import { createExportModalShellState } from '../state/export-modal-shell-state.js';
 import { createExportCreditModalsShellState } from '../state/export-credit-modals-shell-state.js';
-import { createMidiCsvImportModalsShellState } from '../state/midi-csv-import-modals-shell-state.js';
-import { createCsvImportModalShellState } from '../state/csv-import-modal-shell-state.js';
+import { createMidiModalsShellState } from '../state/midi-modals-shell-state.js';
 import { createCreditModalShellState } from '../state/credit-modal-shell-state.js';
 import { createProjectInfoModalShellState } from '../state/project-info-modal-shell-state.js';
 import { createRecInfoModalShellState } from '../state/rec-info-modal-shell-state.js';
@@ -185,15 +184,8 @@ export function createAppStateFactories({ ref, reactive, shallowRef, computed } 
         });
     }
 
-    function createRootMidiCsvImportModalsShellState(options) {
-        return createMidiCsvImportModalsShellState({
-            reactive,
-            ...options,
-        });
-    }
-
-    function createRootCsvImportModalShellState(options) {
-        return createCsvImportModalShellState({
+    function createRootMidiModalsShellState(options) {
+        return createMidiModalsShellState({
             reactive,
             ...options,
         });
@@ -373,10 +365,8 @@ export function createAppStateFactories({ ref, reactive, shallowRef, computed } 
         createRootExportModalShellState,
         createExportCreditModalsShellState,
         createRootExportCreditModalsShellState,
-        createMidiCsvImportModalsShellState,
-        createRootMidiCsvImportModalsShellState,
-        createCsvImportModalShellState,
-        createRootCsvImportModalShellState,
+        createMidiModalsShellState,
+        createRootMidiModalsShellState,
         createCreditModalShellState,
         createRootCreditModalShellState,
         createProjectInfoModalShellState,

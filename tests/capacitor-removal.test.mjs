@@ -14,8 +14,7 @@ function collectJavaScriptFiles(directory) {
   });
 }
 
-test('repository has no iOS or Capacitor integration', () => {
-  assert.equal(existsSync(resolve(rootDir, 'ios')), false, 'the native iOS project should be removed');
+test('the Vue app has no Capacitor integration', () => {
   assert.equal(existsSync(resolve(rootDir, 'capacitor.config.json')), false, 'the Capacitor config should be removed');
 
   const packageJson = JSON.parse(readProjectFile('package.json'));
@@ -63,5 +62,13 @@ test('repository has no iOS or Capacitor integration', () => {
     readProjectFile('CLAUDE.md'),
     packageJson.description || '',
   ].join('\n');
-  assert.doesNotMatch(currentProjectDocs, /Capacitor|iOS 客户端|Capacitor iOS/);
+  assert.doesNotMatch(currentProjectDocs, /Capacitor/);
+});
+
+test('the independent native iOS project protects unsupported cloud data', () => {
+  const swiftService = readProjectFile('ios/Musche/Sources/SupabaseService.swift');
+  const swiftSync = readProjectFile('ios/MuscheCore/Sources/MuscheCore/Sync.swift');
+  assert.match(swiftService, /Sync\.decodeLegacyWorkspaceRows\(response\.data\)/);
+  assert.match(swiftService, /\.eq\("version", value: serverVersion\)/);
+  assert.match(swiftSync, /当前 iOS 版本不会保存或覆盖此数据/);
 });

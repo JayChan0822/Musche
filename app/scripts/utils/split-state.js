@@ -28,6 +28,11 @@ const createSplitState = (seed = {}) => ({
   sectionIndex: normalizeSectionIndex(seed.sectionIndex),
 });
 
+const matchesSplitState = (current, normalized) => (
+  Object.keys(current).length === Object.keys(normalized).length &&
+  Object.entries(normalized).every(([key, value]) => current[key] === value)
+);
+
 export const getItemSplitParentIds = (item) => {
   const parentIds = new Set();
 
@@ -68,10 +73,10 @@ export const ensureItemSplitViews = (item) => {
   });
 
   SUPPORTED_VIEWS.forEach((viewType) => {
-    if (item.splitViews[viewType]) {
-      item.splitViews[viewType] = createSplitState(item.splitViews[viewType]);
-    } else {
-      item.splitViews[viewType] = { ...legacySeed };
+    const current = item.splitViews[viewType];
+    const normalized = current ? createSplitState(current) : { ...legacySeed };
+    if (!current || !matchesSplitState(current, normalized)) {
+      item.splitViews[viewType] = normalized;
     }
   });
 
@@ -102,12 +107,11 @@ export const peekItemSplitState = (item, viewType) => {
 };
 
 export const setItemSplitState = (item, viewType, patch = {}) => {
-  const current = getItemSplitState(item, viewType);
-  item.splitViews[normalizeSplitViewType(viewType)] = createSplitState({
-    ...current,
-    ...patch,
-  });
-  return item.splitViews[normalizeSplitViewType(viewType)];
+  const view = normalizeSplitViewType(viewType);
+  const current = getItemSplitState(item, view);
+  const next = createSplitState({ ...current, ...patch });
+  if (!matchesSplitState(current, next)) item.splitViews[view] = next;
+  return item.splitViews[view];
 };
 
 export const syncVisibleSplitDuration = (item, musicDuration, estDuration) => {
@@ -127,7 +131,7 @@ export const syncVisibleSplitDuration = (item, musicDuration, estDuration) => {
 };
 
 export const getVisibleConnectedSplitItems = (items, seedId, viewType) => {
-  const connectedIds = getConnectedSplitItemIds(items, seedId);
+  const connectedIds = getConnectedSplitItemIds(items, seedId, viewType);
   return items.filter((item) => (
     connectedIds.has(item.id) && peekItemVisibilityInView(item, viewType)
   ));
@@ -177,7 +181,7 @@ export const hasVisibleSplitStateInAnyView = (item) => {
   return SUPPORTED_VIEWS.some((viewType) => item.splitViews[viewType].active !== false);
 };
 
-export const getConnectedSplitItemIds = (items, seedId) => {
+export const getConnectedSplitItemIds = (items, seedId, viewType) => {
   const connectedIds = new Set();
   const queue = [seedId];
 
@@ -188,7 +192,8 @@ export const getConnectedSplitItemIds = (items, seedId) => {
     connectedIds.add(currentId);
 
     items.forEach((item) => {
-      const parentIds = getItemSplitParentIds(item);
+      const parent = viewType && peekItemSplitState(item, viewType).splitFromId;
+      const parentIds = viewType ? (parent ? [parent] : []) : getItemSplitParentIds(item);
       if (item.id === currentId || parentIds.includes(currentId)) {
         if (!connectedIds.has(item.id)) queue.push(item.id);
         parentIds.forEach((parentId) => {

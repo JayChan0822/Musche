@@ -143,13 +143,14 @@ export function registerMobileDayViewFeature(context) {
     container.scrollTop = Math.max(0, top - 80);
   };
 
-  const openDayView = (dateStr) => {
+  const openDayView = (dateStr, { scrollToFocus = true } = {}) => {
     if (!dateStr) return;
 
     resetPager();
     selectedDay.value = dateStr;
     dayViewOpen.value = true;
     nowTick.value = getDate().getTime();
+    if (!scrollToFocus) return;
     // 等滑入动画的第一帧渲染出时间轴后再定位，否则容器还没高度
     setTimeoutFn(() => requestAnimationFrameFn(() => {
       if (dayViewOpen.value && selectedDay.value === dateStr) scrollDayViewToFocus();

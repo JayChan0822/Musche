@@ -1,9 +1,12 @@
 import { getWorkPartId } from '../utils/workflow-ledger.js';
-import { hasStableScheduleLinks, resolveItemSchedule, projectItemSection, assignItemSchedule, unlinkSchedule } from '../utils/stable-schedule.js';
+import { getTrackListSectionIndex, hasStableScheduleLinks, resolveItemSchedule, assignItemSchedule, removeScheduledBlock } from '../utils/stable-schedule.js';
 import { getScheduleStage, viewFromStage, stageFromView } from '../utils/workflow.js';
-import { scheduleContext, itemMatchesSchedule } from '../utils/schedule-context.js';
+import { getTaskStatusColor } from '../utils/task-status-color.js';
+import { findScheduledBlock, isSameScheduledBlock, scheduleContext, scheduleMatches, itemMatchesSchedule } from '../utils/schedule-context.js';
 import { peekItemSplitState, setItemSplitState as writeSplitState } from '../utils/split-state.js';
-import { recordingInfoNames } from '../utils/recording-info-names.js';
+import { planWorkPartMove } from '../domain/booking-operations.js';
+import { hasBookingConflict } from '../domain/booking-conflicts.js';
+import { layoutBookingLanes } from '../domain/booking-lanes.js';
 import { computed } from 'vue';
 
 
@@ -34,13 +37,60 @@ export function registerScheduleFeature(context) {
   const {
     pushHistory,
     getCurrentWeekDays = () => refs.currentWeekDays?.value || [],
+    getVisibleBookings = () => scheduledTasks.value,
+    getScheduleStatus = () => undefined,
+    openTrackListForTask = () => {},
   } = actions;
 
   const scheduledTemplateIds = computed(() => {
     return new Set(scheduledTasks.value.map((task) => task.templateId).filter((id) => id !== undefined));
   });
 
+  const isSplitSource = (block) => scheduledTasks.value.some(child =>
+    child.splitFromScheduleId != null && String(child.splitFromScheduleId) === String(block.scheduleId) &&
+    (child.sessionId || 'S_DEFAULT') === (block.sessionId || 'S_DEFAULT') && scheduleMatches(child, block));
+  const isManualSplit = block => block.splitFromScheduleId != null && !block.templateId;
+
+  const refreshTrackListAfterCleanup = () => {
+    const active = showTrackList?.value && trackListData?.value?.taskRef;
+    if (!active) return;
+    const sameOwner = scheduledTasks.value.filter(block =>
+      (block.sessionId || 'S_DEFAULT') === (active.sessionId || 'S_DEFAULT') && scheduleMatches(block, active));
+    const booking = sameOwner.find(block => block.scheduleId === active.scheduleId) || sameOwner[0];
+    if (booking) openTrackListForTask(booking, { scroll: false });
+    else showTrackList.value = false;
+  };
+
   const isScheduled = (templateId) => scheduledTemplateIds.value.has(templateId);
+
+  const scheduleKey = (sessionId, stage, id) => JSON.stringify([sessionId || 'S_DEFAULT', stage, String(id)]);
+  const splitSchedules = computed(() => {
+    const allocations = hasStableScheduleLinks(settings)
+      ? new Map(settings.workflow.allocations.map(link => [link.partId, link.scheduleId]))
+      : null;
+    const keys = new Set();
+    for (const item of itemPool.value) {
+      const sessionId = item.sessionId || 'S_DEFAULT';
+      for (const stage of ['rec', 'edit']) {
+        const split = peekItemSplitState(item, viewFromStage(stage));
+        if (!split.active || !split.splitTag) continue;
+        let id = allocations?.get(getWorkPartId(item, stage));
+        if (!allocations) {
+          const related = scheduledTasks.value.filter(task => !task.isCalendarEvent &&
+            (task.sessionId || 'S_DEFAULT') === sessionId && getScheduleStage(task) === stage &&
+            (task.templateId ? task.templateId === item.id : itemMatchesSchedule(item, task)))
+            .sort((a, b) => `${a.date} ${a.startTime}`.localeCompare(`${b.date} ${b.startTime}`));
+          id = (related.find(task => task.templateId === item.id) || related[split.sectionIndex])?.scheduleId;
+        }
+        if (id != null) keys.add(scheduleKey(sessionId, stage, id));
+      }
+    }
+    return keys;
+  });
+
+  const hasScheduleSplit = (task) => !task.isCalendarEvent && splitSchedules.value.has(
+    scheduleKey(task.sessionId, getScheduleStage(task), task.scheduleId),
+  );
 
   const addMinutesToTime = (timeStr, minutes) => (typeof addMinutesToTimeValue === 'function'
     ? addMinutesToTimeValue(timeStr, minutes, {
@@ -60,31 +110,11 @@ export function registerScheduleFeature(context) {
     return hours * 60 + minutes;
   }
 
-  function checkOverlap(date, startTime, durationStr, excludeId, checkType, resource) {
-    const newStart = timeToMinutes(startTime);
-    const newEnd = newStart + parseTime(durationStr) / 60;
-    const candidate = resource || scheduledTasks.value.find((entry) => entry.scheduleId === excludeId);
-    const candidateStage = candidate ? getScheduleStage(candidate) : stageFromView(checkType);
-    const studiosFor = (task) => task?.studioId ? [task.studioId] : recordingInfoNames(task?.recordingInfo?.studio);
-    const candidateStudios = studiosFor(candidate);
-
-    return scheduledTasks.value.some((task) => {
-      if (task.scheduleId === excludeId) return false;
-      if (task.date !== date) return false;
-      if ((task.sessionId || 'S_DEFAULT') !== currentSessionId.value) return false;
-
-      const sameStage = getScheduleStage(task) === candidateStage;
-      if (candidate) {
-        const candidateOwner = candidate.assigneeId || (getScheduleStage(candidate) === 'edit' ? candidate.editorId : candidate.musicianId);
-        const taskOwner = task.assigneeId || (getScheduleStage(task) === 'edit' ? task.editorId : task.musicianId);
-        const samePerson = candidateOwner && candidateOwner !== '__UNASSIGNED__' && candidateOwner === taskOwner;
-        if (!sameStage && !samePerson && !studiosFor(task).some((studio) => candidateStudios.includes(studio))) return false;
-      } else if (!sameStage) return false;
-
-      const taskStart = timeToMinutes(task.startTime);
-      const taskEnd = taskStart + parseTime(task.estDuration) / 60;
-      return newStart < taskEnd && newEnd > taskStart;
-    });
+  function checkOverlap(date, startTime, durationStr, excludeId, _checkType, resource, bookings = scheduledTasks.value) {
+    const sessionId = currentSessionId.value || 'S_DEFAULT';
+    const candidate = resource || findScheduledBlock(bookings, excludeId, sessionId);
+    return hasBookingConflict(bookings, { ...candidate, sessionId: candidate?.sessionId || sessionId, date, startTime, estDuration: durationStr }, excludeId,
+      { studios: settings.studios, timeToMinutes, parseTime });
   }
 
   const hasHistoricalWork = (block) => hasStableScheduleLinks(settings) && settings.workflow.workLogs.some(log =>
@@ -107,8 +137,11 @@ export function registerScheduleFeature(context) {
       scheduledTasks.value = scheduledTasks.value.filter(block =>
         block.isCalendarEvent === true ||
         (block.sessionId || 'S_DEFAULT') !== currentSessionId.value ||
+        isManualSplit(block) ||
+        isSplitSource(block) ||
         occupied.has(key(block.sessionId, getScheduleStage(block), block.scheduleId)) ||
         historical.has(key(block.sessionId, getScheduleStage(block), String(block.scheduleId))));
+      refreshTrackListAfterCleanup();
       return;
     }
     const activePoolIds = new Set(itemPool.value.map((item) => item.id));
@@ -168,6 +201,8 @@ export function registerScheduleFeature(context) {
       if (task.isCalendarEvent) return true;
       if ((task.sessionId || 'S_DEFAULT') !== currentSessionId.value) return true;
       if (hasHistoricalWork(task)) return true;
+      if (isManualSplit(task)) return true;
+      if (isSplitSource(task)) return true;
       if (hasStableScheduleLinks(settings)) return itemPool.value.some(item =>
         (item.sessionId || 'S_DEFAULT') === (task.sessionId || 'S_DEFAULT') &&
         peekItemSplitState(item, scheduleContext(task).view).active !== false &&
@@ -182,18 +217,18 @@ export function registerScheduleFeature(context) {
     const listData = trackListData.value;
     if (!listData.schedules || listData.schedules.length === 0) return;
 
-    if (hasStableScheduleLinks(settings)) listData.items.forEach((item) => projectItemSection(settings, item, listData.viewType || sidebarTab.value, listData.schedules));
+    const stable = hasStableScheduleLinks(settings);
+    const view = listData.viewType || sidebarTab.value;
     for (let index = listData.schedules.length - 1; index >= 0; index--) {
-      const itemsInSection = listData.items.filter((item) => item.sectionIndex === index);
-      if (itemsInSection.length > 0) continue;
+      if (listData.items.some(item => getTrackListSectionIndex(settings, item, view, listData.schedules) === index)) continue;
 
       const scheduleToRemove = listData.schedules[index];
-      if (scheduleToRemove.isCalendarEvent || hasHistoricalWork(scheduleToRemove)) continue;
-      unlinkSchedule(settings, itemPool.value, scheduleToRemove);
-      scheduledTasks.value = scheduledTasks.value.filter((task) => task.scheduleId !== scheduleToRemove.scheduleId);
+      if (scheduleToRemove.isCalendarEvent || hasHistoricalWork(scheduleToRemove) ||
+          isManualSplit(scheduleToRemove) || isSplitSource(scheduleToRemove)) continue;
+      scheduledTasks.value = removeScheduledBlock(settings, itemPool.value, scheduledTasks.value, scheduleToRemove);
       listData.schedules.splice(index, 1);
 
-      listData.items.forEach((item) => {
+      if (!stable) listData.items.forEach((item) => {
         if (item.sectionIndex > index) {
           item.sectionIndex--;
           writeSplitState(item, listData.viewType || sidebarTab.value, { sectionIndex: item.sectionIndex });
@@ -212,40 +247,26 @@ export function registerScheduleFeature(context) {
   function moveDivider(dividerIndex, direction, shouldSaveHistory = true) {
     const upperSection = dividerIndex - 1;
     const lowerSection = dividerIndex;
-    const items = trackListData.value.items;
-    let movedItem = null;
+    const { items, schedules, viewType } = trackListData.value;
+    const view = viewType || sidebarTab.value;
+    const inSection = section => item => getTrackListSectionIndex(settings, item, view, schedules) === section;
+    const movedItem = direction === 'up' ? items.findLast(inSection(upperSection))
+      : direction === 'down' ? items.find(inSection(lowerSection)) : null;
+    if (!movedItem) return false;
 
-    if (direction === 'up') {
-      for (let index = items.length - 1; index >= 0; index--) {
-        if (items[index].sectionIndex === upperSection) {
-          items[index].sectionIndex = lowerSection;
-          movedItem = items[index];
-          break;
-        }
-      }
-    } else if (direction === 'down') {
-      for (let index = 0; index < items.length; index++) {
-        if (items[index].sectionIndex === lowerSection) {
-          items[index].sectionIndex = upperSection;
-          movedItem = items[index];
-          break;
-        }
-      }
+    const destination = direction === 'up' ? lowerSection : upperSection;
+    const target = schedules?.[destination];
+    if (!target) return false;
+    if (hasStableScheduleLinks(settings)) {
+      const move = planWorkPartMove(settings, itemPool.value, scheduledTasks.value, movedItem, view, target);
+      if (!move) return false;
+      assignItemSchedule(settings, movedItem, view, move.target, destination, move.returnScheduleIds);
+    } else {
+      assignItemSchedule(settings, movedItem, view, target, destination);
     }
-
-    if (movedItem) assignItemSchedule(settings, movedItem, trackListData.value.viewType || sidebarTab.value,
-      trackListData.value.schedules?.[movedItem.sectionIndex], movedItem.sectionIndex);
-    if (movedItem && typeof setItemSplitState === 'function') {
-      setItemSplitState(movedItem, trackListData.value.viewType || sidebarTab.value, {
-        sectionIndex: movedItem.sectionIndex,
-      });
-    }
-
-    if (movedItem && shouldSaveHistory) {
-      pushHistory();
-    }
-
-    return !!movedItem;
+    if (typeof setItemSplitState === 'function') setItemSplitState(movedItem, view, { sectionIndex: destination });
+    if (shouldSaveHistory) pushHistory();
+    return true;
   }
 
   function moveTask(task, direction) {
@@ -375,19 +396,34 @@ export function registerScheduleFeature(context) {
     return getScheduleStage(task) !== stageFromView(sidebarTab.value);
   }
 
+  function getScheduleColor(task) {
+    return task.isCalendarEvent ? '#007aff' : getTaskStatusColor(getScheduleStatus(task), getScheduleStage(task));
+  }
+
+  function getDisplayedScheduleDuration(task) {
+    const draft = refs.resizing?.value || refs.mobileResizeState;
+    return draft?.task && isSameScheduledBlock(task, draft.task) ? draft.draftDuration : task.estDuration;
+  }
+
+  const bookingLanes = computed(() => layoutBookingLanes(
+    getVisibleBookings(), timeToMinutes, task => parseTime(getDisplayedScheduleDuration(task)) / 60,
+  ));
+
   function getTaskStyle(task) {
     const [hours, minutes] = task.startTime.split(':').map(Number);
     const top = ((hours - settings.startHour) * 60 + minutes) * pxPerMin.value;
-    const height = (parseTime(task.estDuration) / 60) * pxPerMin.value;
-
-    let baseColor = '#a855f7';
-    if (getScheduleStage(task) === 'edit') baseColor = '#eab308';
+    const height = (parseTime(getDisplayedScheduleDuration(task)) / 60) * pxPerMin.value;
+    const slot = bookingLanes.value.get(task);
 
     return {
       top: `${top}px`,
       height: `${height}px`,
-      '--task-border': baseColor,
+      '--task-border': getScheduleColor(task),
       zIndex: isTaskGhost(task) ? 1 : 20,
+      ...(slot && {
+        left: `calc(${slot.lane / slot.count * 100}% + 4px)`,
+        right: `calc(${(slot.count - slot.lane - 1) / slot.count * 100}% + 2px)`,
+      }),
     };
   }
 
@@ -431,7 +467,10 @@ export function registerScheduleFeature(context) {
     getOverlapCount,
     isTaskGhost,
     getTaskStyle,
+    getDisplayedScheduleDuration,
+    getScheduleColor,
     getBlockTitle,
     hasRecordingInfo,
+    hasScheduleSplit,
   };
 }

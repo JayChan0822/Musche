@@ -1,3 +1,5 @@
+const CLOUD_REFRESH_INTERVAL_MS = 12000;
+
 export function registerAppLifecycleFeature(context = {}) {
   const { refs = {}, values = {}, handlers = {}, actions = {} } = context;
   const {
@@ -16,6 +18,7 @@ export function registerAppLifecycleFeature(context = {}) {
   const {
     scrollToMonthDate = () => {},
     bootSessionData = async () => {},
+    refreshCloudData,
     nextTick = async (callback) => {
       if (callback) callback();
     },
@@ -31,7 +34,16 @@ export function registerAppLifecycleFeature(context = {}) {
     ['click', closeDropdowns],
   ];
 
+  let cloudRefreshTimer;
+  const refreshVisibleCloudData = () => {
+    if (!isBootstrappingData.value && getDocument().visibilityState === 'visible' && getWindow().navigator.onLine) {
+      void refreshCloudData();
+    }
+  };
+  const cloudRefreshEvents = ['focus', 'online', 'pageshow'];
+
   const mountAppLifecycle = async () => {
+    isBootstrappingData.value = true;
     if (currentView.value === 'month' && monthViewMode.value === 'scrolled') {
       await nextTick(() => {
         scrollToMonthDate(viewDate.value);
@@ -48,7 +60,6 @@ export function registerAppLifecycleFeature(context = {}) {
       setTimeoutFn(() => loader.classList.add('hidden'), 300);
     }
 
-    isBootstrappingData.value = true;
     try {
       await bootSessionData({
         isSidebarOpen,
@@ -58,6 +69,12 @@ export function registerAppLifecycleFeature(context = {}) {
       await nextTick();
       isBootstrappingData.value = false;
     }
+
+    if (refreshCloudData) {
+      cloudRefreshEvents.forEach(type => win.addEventListener(type, refreshVisibleCloudData));
+      getDocument().addEventListener('visibilitychange', refreshVisibleCloudData);
+      cloudRefreshTimer = win.setInterval(refreshVisibleCloudData, CLOUD_REFRESH_INTERVAL_MS);
+    }
   };
 
   const unmountAppLifecycle = () => {
@@ -65,6 +82,11 @@ export function registerAppLifecycleFeature(context = {}) {
     globalListeners.forEach(([type, handler]) => {
       win.removeEventListener(type, handler);
     });
+    if (refreshCloudData) {
+      cloudRefreshEvents.forEach(type => win.removeEventListener(type, refreshVisibleCloudData));
+      getDocument().removeEventListener('visibilitychange', refreshVisibleCloudData);
+      win.clearInterval(cloudRefreshTimer);
+    }
   };
 
   return {

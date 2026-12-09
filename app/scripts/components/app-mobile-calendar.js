@@ -38,12 +38,13 @@ export const AppMobileCalendar = {
           <div class="mc-month-label" :class="{'is-current':month.key === today.slice(0,7)}" :style="{paddingLeft: 'calc(' + month.start + ' * 100% / 7 + 12px)'}">{{month.month+1}}月</div>
           <div class="mc-month-grid">
             <template v-for="(day,index) in month.days" :key="day?.key || index">
-              <button v-if="day" class="mc-month-day" :data-month-date="day.key" :aria-label="day.key + '，' + tasks(day.key).length + '项日程'"
+              <button v-if="day" class="mc-month-day" :data-month-date="day.key" :aria-label="day.key + '，' + tasks(day.key).length + '项日程' + (tasks(day.key).some(hasScheduleSplit) ? '，包含拆分曲目' : '')"
                 :aria-current="day.key === today ? 'date' : undefined" @click="openDate(day.key)">
                 <span class="mc-date-face" :class="{'is-today':day.key===today, 'is-weekend':day.weekday===0 || day.weekday===6}">
                   <span class="mc-date-number">{{day.number}}</span><span class="mc-lunar">{{day.lunar}}</span>
                 </span>
                 <span class="mc-day-marks" aria-hidden="true"><i v-for="task in tasks(day.key).slice(0,3)" :key="task.scheduleId" :style="{background:color(task)}"></i></span>
+                <span v-if="tasks(day.key).some(hasScheduleSplit)" class="mc-split-day-marker" aria-hidden="true">✂︎</span>
               </button><div v-else class="mc-month-blank"></div>
             </template>
           </div>
@@ -81,8 +82,8 @@ export const AppMobileCalendar = {
                   <div class="mc-time-grid" :class="{'has-ruler':!multi}" :data-time-grid="day.key">
                     <div v-for="hour in rows" :key="hour" class="mc-hour-line" :style="{top:hour*hourHeight+'px'}"></div>
                     <div v-if="draft?.date===day.key" class="mc-event task-block mc-draft" :style="{top:draft.minutes/60*hourHeight+'px',height:hourHeight+'px','--event-color':'#0a9cda'}">新建日程</div>
-                    <div v-for="task in tasks(day.key).filter(t=>!t.allDay)" :key="task.scheduleId" class="mc-event task-block group" role="button" tabindex="0"
-                      :aria-label="title(task)+' '+eventRange(task)" :style="eventStyle(task)" :title="title(task) + ' · ' + task.startTime + ' · 时长 ' + task.estDuration" :class="{'is-selected':selectedEvent===task.scheduleId,'is-ghost':isTaskGhost(task),'mc-event-origin':movingEvent===task.scheduleId}"
+                    <div v-for="task in tasks(day.key).filter(t=>!t.allDay)" :key="task.scheduleId" :data-booking-key="bookingKey(task)" class="mc-event task-block group" role="button" tabindex="0"
+                      :aria-label="title(task)+' '+eventRange(task)+(hasScheduleSplit(task) ? '，包含拆分曲目' : '')" :style="eventStyle(task)" :title="title(task) + ' · ' + task.startTime + ' · 时长 ' + task.estDuration" :class="{'is-selected':selectedEvent===task.scheduleId,'is-ghost':isTaskGhost(task),'mc-event-origin':movingEvent===task.scheduleId}"
                       @pointerdown.stop="eventDown($event,task)" @pointermove.stop="eventMove" @pointerup.stop="eventEnd($event)" @pointercancel.stop="eventEnd($event,true)"
                       @click.stop="eventClick(task)" @dblclick.stop="openTask(task,$event)" @keydown.enter.stop="openTask(task,$event)">
                       <div class="schedule-block-content pointer-events-none">
@@ -92,7 +93,10 @@ export const AppMobileCalendar = {
                               <span class="schedule-block-duration">{{ task.estDuration }}</span>
                           </div>
                       </div>
-                      <div v-if="hasRecordingInfo(task)" class="absolute bottom-[1px] right-[2px] z-[15] pointer-events-none"><i class="fa-solid fa-circle-info text-[10px] opacity-90"></i></div>
+                      <div v-if="hasScheduleSplit(task) || hasRecordingInfo(task)" class="schedule-block-markers" aria-hidden="true">
+                          <span v-if="hasScheduleSplit(task)">✂︎</span>
+                          <i v-if="hasRecordingInfo(task)" class="fa-solid fa-circle-info"></i>
+                      </div>
                       <button v-if="selectedEvent===task.scheduleId" class="resize-handle mc-event-resize" aria-label="调整结束时间" @pointerdown.stop.prevent="eventDown($event,task,'end')"></button>
                     </div>
                   </div>
@@ -102,7 +106,7 @@ export const AppMobileCalendar = {
           </div><div class="mc-scroll-tail"></div>
         </div>
       </template>
-      <div v-else class="mc-agenda"><div v-for="group in filteredAgenda" :key="group.key" class="mc-agenda-day"><h2>{{dayTitle(group.key,true)}}</h2><button v-for="task in group.items" :key="task.scheduleId" @click="openTask(task,$event)"><time>{{task.allDay?'全天':task.startTime}}</time><i :style="{background:color(task)}"></i><span>{{title(task)}}</span></button></div><p v-if="!filteredAgenda.length" class="mc-empty">没有日程</p></div>
+      <div v-else ref="agenda" class="mc-agenda"><div v-for="group in filteredAgenda" :key="group.key" class="mc-agenda-day"><h2>{{dayTitle(group.key,true)}}</h2><button v-for="task in group.items" :key="task.scheduleId" :data-booking-key="bookingKey(task)" @click="openTask(task,$event)"><time>{{task.allDay?'全天':task.startTime}}</time><i :style="{background:color(task)}"></i><span>{{title(task)}}</span><span v-if="hasScheduleSplit(task)" class="ml-auto" role="img" aria-label="包含拆分曲目">✂︎</span></button></div><p v-if="!filteredAgenda.length" class="mc-empty">没有日程</p></div>
     </div>
     <div ref="transitionLayer" class="mc-transition-layer" aria-hidden="true"></div>
     <div v-if="menuOpen" class="mc-popover-dismiss" @click.self="toggleMenu(false)"><div ref="menuElement" class="mc-mode-menu mc-glass" role="menu"><button v-for="entry in [{id:'day',label:'单日'},{id:'multiday',label:'多日'},{id:'list',label:'列表'}]" :key="entry.id" role="menuitemradio" :aria-checked="mode===entry.id" @click="setMode(entry.id)"><span class="mc-menu-check">{{mode===entry.id?'✓':''}}</span><calendar-icon :name="entry.id"/><span>{{entry.label}}</span></button></div></div>

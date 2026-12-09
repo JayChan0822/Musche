@@ -1,3 +1,5 @@
+import { isWorkflowWriteBlocked } from '../utils/workflow-migration.js';
+
 // 最终模板上下文装配：把 assembly 上的 refs/state/helpers/utils 解析成
 // appRootShell / appRootOverlaysShell 两个根 ctx。
 // 每个 shell 需要哪些字段，只写在对应的 state/*-shell-state.js 的依赖清单里（见 state/shell-state-factory.js）；
@@ -61,14 +63,16 @@ export function createAppRootContexts({ assembly, factories }) {
 
     shells.appMidiManagerModal = factories.createRootMidiManagerModalShellState(options);
     shells.appMidiImportModal = factories.createRootMidiImportModalShellState(options);
-    shells.appCsvImportModal = factories.createRootCsvImportModalShellState(options);
-    shells.appMidiCsvImportModalsShell = factories.createRootMidiCsvImportModalsShellState(options);
+    shells.appMidiModalsShell = factories.createRootMidiModalsShellState(options);
 
     shells.appProjectInfoModal = factories.createRootProjectInfoModalShellState(options);
     shells.appRecInfoModal = factories.createRootRecInfoModalShellState(options);
     shells.appMetadataInfoModalsShell = factories.createRootMetadataInfoModalsShellState(options);
 
     const { appRootShell, appRootOverlaysShell } = factories.createRootShellState({
+        workspaceLocked: () => assembly.refs.isBootstrappingData?.value || assembly.refs.authLoading?.value ||
+            isWorkflowWriteBlocked(assembly.state.settings),
+        showWorkspaceRecovery: () => !assembly.refs.isSyncing?.value && isWorkflowWriteBlocked(assembly.state.settings),
         appHeader: shells.appHeader,
         appSidebar: shells.appSidebar,
         appMainContent: shells.appMainContent,
@@ -81,7 +85,7 @@ export function createAppRootContexts({ assembly, factories }) {
         appUniversalModalsShell: shells.appUniversalModalsShell,
         appPickerModalsShell: shells.appPickerModalsShell,
         appExportCreditModalsShell: shells.appExportCreditModalsShell,
-        appMidiCsvImportModalsShell: shells.appMidiCsvImportModalsShell,
+        appMidiModalsShell: shells.appMidiModalsShell,
         appMetadataInfoModalsShell: shells.appMetadataInfoModalsShell,
     });
 

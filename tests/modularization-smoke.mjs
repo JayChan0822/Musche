@@ -46,8 +46,6 @@ import {
     appCropModalComponentPath,
     appFeatureLoadersModule,
     appFeatureRegistrarsModule,
-    appCsvImportModalComponent,
-    appCsvImportModalComponentPath,
     appCreditModalComponent,
     appCreditModalComponentPath,
     appEditModalComponent,
@@ -72,10 +70,10 @@ import {
     appMetadataInfoModalComponentsPath,
     appMetadataInfoModalsShellComponent,
     appMetadataInfoModalsShellComponentPath,
-    appMidiCsvImportModalComponents,
-    appMidiCsvImportModalComponentsPath,
-    appMidiCsvImportModalsShellComponent,
-    appMidiCsvImportModalsShellComponentPath,
+    appMidiModalComponents,
+    appMidiModalComponentsPath,
+    appMidiModalsShellComponent,
+    appMidiModalsShellComponentPath,
     appMidiImportModalComponent,
     appMidiImportModalComponentPath,
     appMidiManagerModalComponent,
@@ -245,7 +243,6 @@ import {
     exportCsvFeature,
     globalKeyboardFeature,
     historyFeature,
-    importCsvFeature,
     importDataFeature,
     importDataFeaturePath,
     importMidiFeature,
@@ -354,7 +351,6 @@ const { registerTaskEditorFeature } = await import('../app/scripts/features/task
 const { registerSidebarStatsFeature } = await import('../app/scripts/features/sidebar-stats.js');
 const { registerCalendarViewFeature } = await import('../app/scripts/features/calendar-view.js');
 const { registerSettingsFeature } = await import('../app/scripts/features/settings.js');
-const { registerImportCsvFeature } = await import('../app/scripts/features/import-csv.js');
 const { registerImportDataFeature } = existsSync(importDataFeaturePath)
     ? await import('../app/scripts/features/import-data.js')
     : {};
@@ -741,8 +737,6 @@ assert.doesNotMatch(
 
 for (const unusedStoreBinding of [
     'initialTouchY',
-    'csvImportMode',
-    'csvColumnMap',
 ]) {
     assert.doesNotMatch(
         appScript,
@@ -761,8 +755,6 @@ for (const featurePrivateStoreBinding of [
     'resizing',
     'lastTapState',
     'mobileResizeState',
-    'rawCsvRows',
-    'csvHeadersMap',
     'midiTempoMap',
     'midiTimeSigs',
     'midiViewMode',
@@ -773,13 +765,8 @@ for (const featurePrivateStoreBinding of [
     'midiGroupSearchQuery',
     'midiGroupPos',
     'activeMidiGroupRow',
-    'csvSearchQuery',
-    'activeImportTab',
-    'collapsedProjects',
     'midiBpm',
     'trackListSearchQuery',
-    'csvImportData',
-    'csvImportConfig',
     'midiImportData',
     'showDurationPicker',
     'tempDuration',
@@ -1159,17 +1146,17 @@ assert.match(
 );
 assert.match(
     appRootOverlayShellComponents,
-    /export const appRootOverlayShellComponents\s*=\s*\{[\s\S]*\bAppStandaloneOverlaysShell\b[\s\S]*\bAppTaskActionModalsShell\b[\s\S]*\bAppAccountModalsShell\b[\s\S]*\bAppUtilityModalsShell\b[\s\S]*\bAppUniversalModalsShell\b[\s\S]*\bAppPickerModalsShell\b[\s\S]*\bAppExportCreditModalsShell\b[\s\S]*\bAppMidiCsvImportModalsShell\b[\s\S]*\bAppMetadataInfoModalsShell\b[\s\S]*\};/,
+    /export const appRootOverlayShellComponents\s*=\s*\{[\s\S]*\bAppStandaloneOverlaysShell\b[\s\S]*\bAppTaskActionModalsShell\b[\s\S]*\bAppAccountModalsShell\b[\s\S]*\bAppUtilityModalsShell\b[\s\S]*\bAppUniversalModalsShell\b[\s\S]*\bAppPickerModalsShell\b[\s\S]*\bAppExportCreditModalsShell\b[\s\S]*\bAppMidiModalsShell\b[\s\S]*\bAppMetadataInfoModalsShell\b[\s\S]*\};/,
     'app-root-overlay-shell-components must own the root overlay shell component map'
 );
 assert.doesNotMatch(
     appRootOverlaysShellComponent,
-    /import \{ App(?:StandaloneOverlaysShell|TaskActionModalsShell|AccountModalsShell|UtilityModalsShell|UniversalModalsShell|PickerModalsShell|ExportCreditModalsShell|MidiCsvImportModalsShell|MetadataInfoModalsShell) \}/,
+    /import \{ App(?:StandaloneOverlaysShell|TaskActionModalsShell|AccountModalsShell|UtilityModalsShell|UniversalModalsShell|PickerModalsShell|ExportCreditModalsShell|MidiModalsShell|MetadataInfoModalsShell) \}/,
     'app-root-overlays-shell should not directly import individual overlay shell components after registry extraction'
 );
 assert.match(
     appRootOverlaysShellComponent,
-    /<app-standalone-overlays-shell :ctx="ctx\.appStandaloneOverlaysShell"><\/app-standalone-overlays-shell>[\s\S]*<app-task-action-modals-shell :ctx="ctx\.appTaskActionModalsShell"><\/app-task-action-modals-shell>[\s\S]*<app-account-modals-shell :ctx="ctx\.appAccountModalsShell"><\/app-account-modals-shell>[\s\S]*<app-utility-modals-shell :ctx="ctx\.appUtilityModalsShell"><\/app-utility-modals-shell>[\s\S]*<app-universal-modals-shell :ctx="ctx\.appUniversalModalsShell"><\/app-universal-modals-shell>[\s\S]*<app-picker-modals-shell :ctx="ctx\.appPickerModalsShell"><\/app-picker-modals-shell>[\s\S]*<app-export-credit-modals-shell :ctx="ctx\.appExportCreditModalsShell"><\/app-export-credit-modals-shell>[\s\S]*<app-midi-csv-import-modals-shell :ctx="ctx\.appMidiCsvImportModalsShell"><\/app-midi-csv-import-modals-shell>[\s\S]*<app-metadata-info-modals-shell :ctx="ctx\.appMetadataInfoModalsShell"><\/app-metadata-info-modals-shell>/,
+    /<app-standalone-overlays-shell v-if="!ctx\.workspaceLocked\(\)" :ctx="ctx\.appStandaloneOverlaysShell"><\/app-standalone-overlays-shell>[\s\S]*<app-task-action-modals-shell v-if="!ctx\.workspaceLocked\(\)" :ctx="ctx\.appTaskActionModalsShell"><\/app-task-action-modals-shell>[\s\S]*<app-account-modals-shell :ctx="ctx\.appAccountModalsShell"><\/app-account-modals-shell>[\s\S]*<app-utility-modals-shell v-if="!ctx\.workspaceLocked\(\)" :ctx="ctx\.appUtilityModalsShell"><\/app-utility-modals-shell>[\s\S]*<app-universal-modals-shell :ctx="ctx\.appUniversalModalsShell"><\/app-universal-modals-shell>[\s\S]*<app-picker-modals-shell v-if="!ctx\.workspaceLocked\(\)" :ctx="ctx\.appPickerModalsShell"><\/app-picker-modals-shell>[\s\S]*<app-export-credit-modals-shell :ctx="ctx\.appExportCreditModalsShell"><\/app-export-credit-modals-shell>[\s\S]*<app-midi-modals-shell v-if="!ctx\.workspaceLocked\(\)" :ctx="ctx\.appMidiModalsShell"><\/app-midi-modals-shell>[\s\S]*<app-metadata-info-modals-shell v-if="!ctx\.workspaceLocked\(\)" :ctx="ctx\.appMetadataInfoModalsShell"><\/app-metadata-info-modals-shell>/,
     'app-root-overlays-shell must render the existing overlay shells with their focused ctx objects'
 );
 assert.match(
@@ -1179,7 +1166,7 @@ assert.match(
 );
 assert.doesNotMatch(
     appRootStaticComponents,
-    /export \{ App(?:StandaloneOverlaysShell|TaskActionModalsShell|AccountModalsShell|UtilityModalsShell|UniversalModalsShell|PickerModalsShell|ExportCreditModalsShell|MidiCsvImportModalsShell|MetadataInfoModalsShell) \}/,
+    /export \{ App(?:StandaloneOverlaysShell|TaskActionModalsShell|AccountModalsShell|UtilityModalsShell|UniversalModalsShell|PickerModalsShell|ExportCreditModalsShell|MidiModalsShell|MetadataInfoModalsShell) \}/,
     'app-root-static-components should only expose root components; AppRootOverlaysShell owns overlay shell imports locally'
 );
 assert.match(
@@ -1189,7 +1176,7 @@ assert.match(
 );
 assert.match(
     appRootContextWiringModule,
-    /const\s+\{\s*appRootShell,\s*appRootOverlaysShell\s*\}\s*=\s*factories\.createRootShellState\(\{(?![\s\S]*\breactive\b)[\s\S]*appHeader,[\s\S]*appSidebar,[\s\S]*appMainContent,[\s\S]*appMobileControls,[\s\S]*appStandaloneOverlaysShell,[\s\S]*appTaskActionModalsShell,[\s\S]*appAccountModalsShell,[\s\S]*appUtilityModalsShell,[\s\S]*appUniversalModalsShell,[\s\S]*appPickerModalsShell,[\s\S]*appExportCreditModalsShell,[\s\S]*appMidiCsvImportModalsShell,[\s\S]*appMetadataInfoModalsShell,[\s\S]*\}\);/,
+    /const\s+\{\s*appRootShell,\s*appRootOverlaysShell\s*\}\s*=\s*factories\.createRootShellState\(\{(?![\s\S]*\breactive\b)[\s\S]*appHeader,[\s\S]*appSidebar,[\s\S]*appMainContent,[\s\S]*appMobileControls,[\s\S]*appStandaloneOverlaysShell,[\s\S]*appTaskActionModalsShell,[\s\S]*appAccountModalsShell,[\s\S]*appUtilityModalsShell,[\s\S]*appUniversalModalsShell,[\s\S]*appPickerModalsShell,[\s\S]*appExportCreditModalsShell,[\s\S]*appMidiModalsShell,[\s\S]*appMetadataInfoModalsShell,[\s\S]*\}\);/,
     'app.js must create the two root shell contexts through the bound root shell state factory'
 );
 assert.doesNotMatch(
@@ -1249,7 +1236,7 @@ assert.match(
 }
 assert.doesNotMatch(
     appScript,
-    /const appRootOverlaysShell\s*=\s*reactive\(\{[\s\S]*appStandaloneOverlaysShell[\s\S]*appTaskActionModalsShell[\s\S]*appAccountModalsShell[\s\S]*appUtilityModalsShell[\s\S]*appUniversalModalsShell[\s\S]*appPickerModalsShell[\s\S]*appExportCreditModalsShell[\s\S]*appMidiCsvImportModalsShell[\s\S]*appMetadataInfoModalsShell[\s\S]*\}\);/,
+    /const appRootOverlaysShell\s*=\s*reactive\(\{[\s\S]*appStandaloneOverlaysShell[\s\S]*appTaskActionModalsShell[\s\S]*appAccountModalsShell[\s\S]*appUtilityModalsShell[\s\S]*appUniversalModalsShell[\s\S]*appPickerModalsShell[\s\S]*appExportCreditModalsShell[\s\S]*appMidiModalsShell[\s\S]*appMetadataInfoModalsShell[\s\S]*\}\);/,
     'app.js should not own the top-level root overlays wrapper after root-shell-state extraction'
 );
 for (const rootOverlayShellChildComponent of [
@@ -1260,7 +1247,7 @@ for (const rootOverlayShellChildComponent of [
     'AppUniversalModalsShell',
     'AppPickerModalsShell',
     'AppExportCreditModalsShell',
-    'AppMidiCsvImportModalsShell',
+    'AppMidiModalsShell',
     'AppMetadataInfoModalsShell',
 ]) {
     assert.doesNotMatch(
@@ -1278,7 +1265,7 @@ assertNoRootSetupReturnFields({
         'appUniversalModalsShell',
         'appPickerModalsShell',
         'appExportCreditModalsShell',
-        'appMidiCsvImportModalsShell',
+        'appMidiModalsShell',
         'appMetadataInfoModalsShell',
     ],
     messageForField: (field) => `app.js root setup return should expose root overlay shell field ${field} only through appRootOverlaysShell`,
@@ -1488,8 +1475,8 @@ assert.match(
 );
 assert.match(
     appSettingsModalComponent,
-    /template:\s*`[\s\S]*v-if="showSettings"[\s\S]*Preferences[\s\S]*CSV Data Import[\s\S]*恢复出厂设置[\s\S]*<\/div>[\s\S]*`/,
-    'app-settings-modal component must own the existing settings modal template, including metadata, CSV import, and reset controls'
+    /template:\s*`[\s\S]*v-if="showSettings"[\s\S]*Preferences[\s\S]*恢复出厂设置[\s\S]*<\/div>[\s\S]*`/,
+    'app-settings-modal component must own the existing settings modal template, including metadata and reset controls'
 );
 assert.doesNotMatch(
     appRootStaticComponents,
@@ -1615,7 +1602,7 @@ assert.match(
 );
 assert.match(
     appMobileTaskInputComponent,
-    /template:\s*`[\s\S]*v-if="showMobileTaskInput"[\s\S]*添加新任务[\s\S]*filteredOptions[\s\S]*getGroupedOptions[\s\S]*toggleDropdownGroup[\s\S]*selectOption[\s\S]*openQuickAdd[\s\S]*openDurationPicker[\s\S]*addItemToPool[\s\S]*`/,
+    /template:\s*`[\s\S]*v-if="showMobileTaskInput"[\s\S]*添加新任务[\s\S]*getGroupedOptions\(filteredOptions\)[\s\S]*toggleDropdownGroup[\s\S]*selectOption[\s\S]*openQuickAdd[\s\S]*openDurationPicker[\s\S]*addItemToPool[\s\S]*`/,
     'app-mobile-task-input component must own the existing mobile task input template, including selectors, duration picker trigger, quick-add buttons, and pool add action'
 );
 assert.match(
@@ -1772,8 +1759,8 @@ assert.match(
 );
 assert.match(
     appExportModalComponent,
-    /template:\s*`[\s\S]*v-if="showExportModal"[\s\S]*导出表格[\s\S]*exportFilter\.dateFrom[\s\S]*exportDateRange\.min[\s\S]*exportSessionOptions[\s\S]*toggleFilterItem[\s\S]*exportFilter\.types[\s\S]*toggleFilterAll[\s\S]*filteredExportProjects[\s\S]*filteredExportMusicians[\s\S]*filteredExportInstruments[\s\S]*confirmExport[\s\S]*`/,
-    'app-export-modal component must own the existing export filter template, including date, session, type, project, musician, instrument filters, and confirm action'
+    /template:\s*`[\s\S]*v-if="showExportModal"[\s\S]*导出表格[\s\S]*exportFilter\.dateFrom[\s\S]*exportDateRange\.min[\s\S]*exportSessionOptions[\s\S]*exportFilter\.types[\s\S]*v-for="filter in resourceFilters"[\s\S]*toggleFilterAll[\s\S]*v-for="option in ctx\[filter\.options\]"[\s\S]*confirmExport[\s\S]*`/,
+    'app-export-modal owns the export form and renders the resource filters as inline tiles'
 );
 assert.doesNotMatch(
     appRootStaticComponents,
@@ -1965,80 +1952,77 @@ assert.doesNotMatch(
     'index.html should not retain the inline Credit modal DOM after app-credit-modal extraction'
 );
 
-assert.ok(existsSync(appMidiCsvImportModalsShellComponentPath), 'app-midi-csv-import-modals-shell component must exist for MIDI/CSV import modal grouping');
+assert.ok(existsSync(appMidiModalsShellComponentPath), 'app-midi-modals-shell component must exist for MIDI modal grouping');
 assert.match(
-    appMidiCsvImportModalsShellComponent,
-    /export const AppMidiCsvImportModalsShell\s*=/,
-    'app-midi-csv-import-modals-shell component must export an AppMidiCsvImportModalsShell component definition'
+    appMidiModalsShellComponent,
+    /export const AppMidiModalsShell\s*=/,
+    'app-midi-modals-shell component must export an AppMidiModalsShell component definition'
 );
 assert.match(
-    appMidiCsvImportModalsShellComponent,
-    /import \{ appMidiCsvImportModalComponents \} from '\.\/app-midi-csv-import-modal-components\.js';[\s\S]*components:\s*appMidiCsvImportModalComponents/,
-    'app-midi-csv-import-modals-shell must mount the MIDI/CSV import modal registry without naming each async modal locally'
+    appMidiModalsShellComponent,
+    /import \{ appMidiModalComponents \} from '\.\/app-midi-modal-components\.js';[\s\S]*components:\s*appMidiModalComponents/,
+    'app-midi-modals-shell must mount the MIDI modal registry without naming each async modal locally'
 );
 assert.match(
-    appMidiCsvImportModalComponents,
-    /import \{[\s\S]*AppMidiManagerModal[\s\S]*AppMidiImportModal[\s\S]*AppCsvImportModal[\s\S]*\} from '\.\/app-root-async-modals\.js';[\s\S]*export const appMidiCsvImportModalComponents\s*=\s*\{[\s\S]*\bAppMidiManagerModal\b[\s\S]*\bAppMidiImportModal\b[\s\S]*\bAppCsvImportModal\b[\s\S]*\};/,
-    'app-midi-csv-import-modal-components must own the async MIDI/CSV import modal component map'
+    appMidiModalComponents,
+    /import \{[\s\S]*AppMidiManagerModal[\s\S]*AppMidiImportModal[\s\S]*\} from '\.\/app-root-async-modals\.js';[\s\S]*export const appMidiModalComponents\s*=\s*\{[\s\S]*\bAppMidiManagerModal\b[\s\S]*\bAppMidiImportModal\b[\s\S]*\};/,
+    'app-midi-modal-components must own the async MIDI modal component map'
 );
 assert.doesNotMatch(
-    appMidiCsvImportModalsShellComponent,
-    /import \{[\s\S]*AppMidiManagerModal[\s\S]*AppMidiImportModal[\s\S]*AppCsvImportModal[\s\S]*\} from '\.\/app-root-async-modals\.js';/,
-    'app-midi-csv-import-modals-shell should not directly import MIDI/CSV import modal components after registry extraction'
+    appMidiModalsShellComponent,
+    /import \{[\s\S]*AppMidiManagerModal[\s\S]*AppMidiImportModal[\s\S]*\} from '\.\/app-root-async-modals\.js';/,
+    'app-midi-modals-shell should not directly import MIDI modal components after registry extraction'
 );
 assert.match(
-    appMidiCsvImportModalsShellComponent,
-    /template:\s*`[\s\S]*<app-midi-manager-modal :ctx="ctx\.appMidiManagerModal"><\/app-midi-manager-modal>[\s\S]*<app-midi-import-modal :ctx="ctx\.appMidiImportModal"><\/app-midi-import-modal>[\s\S]*<app-csv-import-modal :ctx="ctx\.appCsvImportModal"><\/app-csv-import-modal>[\s\S]*`/,
-    'app-midi-csv-import-modals-shell must render the MIDI manager, MIDI import, and CSV import modals with their existing ctx objects'
+    appMidiModalsShellComponent,
+    /template:\s*`[\s\S]*<app-midi-manager-modal :ctx="ctx\.appMidiManagerModal"><\/app-midi-manager-modal>[\s\S]*<app-midi-import-modal :ctx="ctx\.appMidiImportModal"><\/app-midi-import-modal>[\s\S]*`/,
+    'app-midi-modals-shell must render the MIDI manager and MIDI import modals with their existing ctx objects'
 );
 assert.doesNotMatch(
     appRootStaticComponents,
-    /export \{ AppMidiCsvImportModalsShell \} from '\.\/app-midi-csv-import-modals-shell\.js';/,
-    'app-root-static-components should not expose the MIDI/CSV import modal shell once AppRootOverlaysShell owns it locally'
+    /export \{ AppMidiModalsShell \} from '\.\/app-midi-modals-shell\.js';/,
+    'app-root-static-components should not expose the MIDI modal shell once AppRootOverlaysShell owns it locally'
 );
 assert.match(
     appRootOverlayShellComponents,
-    /appRootOverlayShellComponents\s*=\s*\{[\s\S]*\bAppMidiCsvImportModalsShell\b[\s\S]*\}/,
-    'app-root-overlay-shell-components must register AppMidiCsvImportModalsShell locally'
+    /appRootOverlayShellComponents\s*=\s*\{[\s\S]*\bAppMidiModalsShell\b[\s\S]*\}/,
+    'app-root-overlay-shell-components must register AppMidiModalsShell locally'
 );
 for (const importShellChildComponent of [
     'AppMidiManagerModal',
     'AppMidiImportModal',
-    'AppCsvImportModal',
 ]) {
     assert.doesNotMatch(
         appScript,
         new RegExp(`components:\\s*\\{[^}]*\\b${importShellChildComponent}\\b[^}]*\\}`),
-        `app.js root components should not register ${importShellChildComponent}; AppMidiCsvImportModalsShell owns it locally`
+        `app.js root components should not register ${importShellChildComponent}; AppMidiModalsShell owns it locally`
     );
 }
 assertRootShellCtx({
-    ctxName: 'appMidiCsvImportModalsShell',
-    factoryName: 'createRootMidiCsvImportModalsShellState',
+    ctxName: 'appMidiModalsShell',
+    factoryName: 'createRootMidiModalsShellState',
     dependencies: [
         'appMidiManagerModal',
         'appMidiImportModal',
-        'appCsvImportModal',
     ],
 });
 assert.match(
     appRootOverlaysShellComponent,
-    /<app-midi-csv-import-modals-shell\b[^>]*><\/app-midi-csv-import-modals-shell>/,
-    'app-root-overlays-shell must render the MIDI/CSV import modal shell'
+    /<app-midi-modals-shell\b[^>]*><\/app-midi-modals-shell>/,
+    'app-root-overlays-shell must render the MIDI modal shell'
 );
 assertNoRootSetupReturnFields({
-    fields: ['appMidiManagerModal', 'appMidiImportModal', 'appCsvImportModal'],
-    messageForField: (field) => `app.js root setup return should expose ${field} through appMidiCsvImportModalsShell instead of the root return`,
+    fields: ['appMidiManagerModal', 'appMidiImportModal'],
+    messageForField: (field) => `app.js root setup return should expose ${field} through appMidiModalsShell instead of the root return`,
 });
 for (const groupedImportTag of [
     'app-midi-manager-modal',
     'app-midi-import-modal',
-    'app-csv-import-modal',
 ]) {
     assert.doesNotMatch(
         indexHtml,
         new RegExp(`<${groupedImportTag}\\b[^>]*><\\/${groupedImportTag}>`),
-        `index.html should not render ${groupedImportTag} directly after MIDI/CSV import shell grouping`
+        `index.html should not render ${groupedImportTag} directly after MIDI import shell grouping`
     );
 }
 
@@ -2064,9 +2048,9 @@ assert.match(
     'app-root-async-modals must register the low-frequency MIDI Manager modal through createAsyncRootComponent dynamic import'
 );
 assert.match(
-    appMidiCsvImportModalComponents,
-    /appMidiCsvImportModalComponents\s*=\s*\{[\s\S]*\bAppMidiManagerModal\b[\s\S]*\}/,
-    'app-midi-csv-import-modal-components must register AppMidiManagerModal locally'
+    appMidiModalComponents,
+    /appMidiModalComponents\s*=\s*\{[\s\S]*\bAppMidiManagerModal\b[\s\S]*\}/,
+    'app-midi-modal-components must register AppMidiManagerModal locally'
 );
 assertRootShellCtx({
     ctxName: 'appMidiManagerModal',
@@ -2107,9 +2091,9 @@ assertRootShellCtx({
     }
 }
 assert.match(
-    appMidiCsvImportModalsShellComponent,
+    appMidiModalsShellComponent,
     /<app-midi-manager-modal\b[^>]*><\/app-midi-manager-modal>/,
-    'app-midi-csv-import-modals-shell must render the extracted app-midi-manager-modal component'
+    'app-midi-modals-shell must render the extracted app-midi-manager-modal component'
 );
 assertNoRootSetupReturnFields({
     fields: [
@@ -2150,7 +2134,7 @@ assert.match(
 );
 assert.match(
     appMidiImportModalComponent,
-    /toggleGroupSelection/,
+    /group\.items\.forEach\(track => track\.selected = \$event\.target\.checked\)/,
     'app-midi-import-modal component must preserve MIDI group selection and expansion controls'
 );
 assert.match(
@@ -2179,9 +2163,9 @@ assert.match(
     'app-root-async-modals must register the low-frequency MIDI Import modal through createAsyncRootComponent dynamic import'
 );
 assert.match(
-    appMidiCsvImportModalComponents,
-    /appMidiCsvImportModalComponents\s*=\s*\{[\s\S]*\bAppMidiImportModal\b[\s\S]*\}/,
-    'app-midi-csv-import-modal-components must register AppMidiImportModal locally'
+    appMidiModalComponents,
+    /appMidiModalComponents\s*=\s*\{[\s\S]*\bAppMidiImportModal\b[\s\S]*\}/,
+    'app-midi-modal-components must register AppMidiImportModal locally'
 );
 assertRootShellCtx({
     ctxName: 'appMidiImportModal',
@@ -2205,7 +2189,6 @@ assertRootShellCtx({
         'getSmartName',
         'openImportMenu',
         'closeImportMenu',
-        'toggleGroupSelection',
         'toggleMidiGroupExpand',
         'confirmMidiImport',
         'selectImportNewInst',
@@ -2221,7 +2204,7 @@ assertRootShellCtx({
         'midiGroupData', 'midiGroupExpanded', 'activeImportMenu', 'importMenuPos', 'importSearchQuery',
         'availableInstrumentGroups', 'filteredImportOptions', 'currentMidiDisplayList',
         'formatSecs', 'getNameById', 'getSmartName', 'openImportMenu', 'closeImportMenu',
-        'toggleGroupSelection', 'toggleMidiGroupExpand', 'confirmMidiImport',
+        'toggleMidiGroupExpand', 'confirmMidiImport',
         'selectImportNewInst', 'selectImportInst', 'selectImportGroup',
     ]) {
         assert.ok(key in ctx, `midi-import-modal-shell-state must own the MIDI Import modal ctx (missing ${key})`);
@@ -2232,9 +2215,9 @@ assertRootShellCtx({
     }
 }
 assert.match(
-    appMidiCsvImportModalsShellComponent,
+    appMidiModalsShellComponent,
     /<app-midi-import-modal\b[^>]*><\/app-midi-import-modal>/,
-    'app-midi-csv-import-modals-shell must render the extracted app-midi-import-modal component'
+    'app-midi-modals-shell must render the extracted app-midi-import-modal component'
 );
 assertNoRootSetupReturnFields({
     fields: [
@@ -2259,94 +2242,9 @@ assertNoRootSetupReturnFields({
 });
 assert.doesNotMatch(
     indexHtml,
-    /<div v-if="showMidiImportModal" class="modal-overlay z-\[99999\]"[\s\S]*?MIDI Import[\s\S]*?activeImportMenu[\s\S]*?<\/Teleport>\s*<\/div>/,
+    /<div v-if="showMidiImportModal" class="modal-overlay[^"]*"[\s\S]*?MIDI Import[\s\S]*?activeImportMenu[\s\S]*?<\/Teleport>\s*<\/div>/,
     'index.html should not retain the inline MIDI Import modal DOM after app-midi-import-modal extraction'
 );
-
-assert.ok(existsSync(appCsvImportModalComponentPath), 'app-csv-import-modal component must exist for CSV Import modal extraction');
-assert.match(
-    appCsvImportModalComponent,
-    /export const AppCsvImportModal\s*=/,
-    'app-csv-import-modal component must export an AppCsvImportModal component definition'
-);
-assert.match(
-    appCsvImportModalComponent,
-    /template:\s*`[\s\S]*v-if="showCsvImportModal"[\s\S]*Import CSV Data[\s\S]*activeImportTab[\s\S]*csvSearchQuery[\s\S]*csvImportConfig\.importTypes\.tasks[\s\S]*csvImportConfig\.nameStrategy[\s\S]*groupedCsvData[\s\S]*toggleProjectCollapse[\s\S]*isGroupSelected[\s\S]*toggleGroupSelection[\s\S]*collapsedProjects[\s\S]*confirmCsvImport[\s\S]*`/,
-    'app-csv-import-modal component must own the existing CSV Import template, including tabs, filters, grouped rows, and confirm action'
-);
-assert.doesNotMatch(
-    appScript,
-    /import \{ AppCsvImportModal \} from '\.\/components\/app-csv-import-modal\.js';/,
-    'app.js should not statically import the low-frequency CSV Import modal into the initial module graph'
-);
-assert.match(
-    appRootAsyncModals,
-    /export const AppCsvImportModal\s*=\s*createAsyncRootComponent\(\(\) => import\('\.\/app-csv-import-modal\.js'\), 'AppCsvImportModal'\);/,
-    'app-root-async-modals must register the low-frequency CSV Import modal through createAsyncRootComponent dynamic import'
-);
-assert.match(
-    appMidiCsvImportModalComponents,
-    /appMidiCsvImportModalComponents\s*=\s*\{[\s\S]*\bAppCsvImportModal\b[\s\S]*\}/,
-    'app-midi-csv-import-modal-components must register AppCsvImportModal locally'
-);
-assertRootShellCtx({
-    ctxName: 'appCsvImportModal',
-    factoryName: 'createRootCsvImportModalShellState',
-    dependencies: [
-        'showCsvImportModal',
-        'activeImportTab',
-        'csvSearchQuery',
-        'csvImportConfig',
-        'csvImportData',
-        'groupedCsvData',
-        'collapsedProjects',
-        'refreshCsvStatus',
-        'toggleAllRows',
-        'toggleProjectCollapse',
-        'isGroupSelected',
-        'toggleGroupSelection',
-        'confirmCsvImport',
-    ],
-});
-assert.match(
-    appMidiCsvImportModalsShellComponent,
-    /<app-csv-import-modal\b[^>]*><\/app-csv-import-modal>/,
-    'app-midi-csv-import-modals-shell must render the extracted app-csv-import-modal component'
-);
-assertNoRootSetupReturnFields({
-    fields: [
-        'showCsvImportModal',
-        'csvImportData',
-        'csvImportConfig',
-        'groupedCsvData',
-        'collapsedProjects',
-        'refreshCsvStatus',
-        'toggleAllRows',
-        'toggleProjectCollapse',
-        'isGroupSelected',
-        'toggleGroupSelection',
-        'confirmCsvImport',
-        'activeImportTab',
-        'csvSearchQuery',
-    ],
-    messageForField: (field) => `app.js root setup return should expose CSV Import template field ${field} only through appCsvImportModal`,
-});
-assert.doesNotMatch(
-    indexHtml,
-    /<div v-if="showCsvImportModal" class="modal-overlay z-\[7000\]"[\s\S]*?Import CSV Data[\s\S]*?confirmCsvImport[\s\S]*?<\/div>\s*<\/div>/,
-    'index.html should not retain the inline CSV Import modal DOM after app-csv-import-modal extraction'
-);
-assertNoRootSetupReturnFields({
-    fields: [
-        'toggleCsvSelection',
-        'addDataToPrepared',
-        'refreshCsvPreview',
-        'calculateRowStatusText',
-        'isAllSelected',
-        'toggleAllProjectCollapse',
-    ],
-    messageForField: (field) => `app.js root setup return should keep CSV import helper ${field} internal instead of exposing it to the template surface`,
-});
 
 assert.ok(existsSync(appProjectInfoModalComponentPath), 'app-project-info-modal component must exist for Project Info modal extraction');
 assert.match(
@@ -2397,7 +2295,7 @@ assert.doesNotMatch(
 );
 assert.match(
     appRootOverlayShellComponents,
-    /appRootOverlayShellComponents\s*=\s*\{[\s\S]*\bAppExportCreditModalsShell\b[\s\S]*\bAppMidiCsvImportModalsShell\b[\s\S]*\bAppMetadataInfoModalsShell\b[\s\S]*\}/,
+    /appRootOverlayShellComponents\s*=\s*\{[\s\S]*\bAppExportCreditModalsShell\b[\s\S]*\bAppMidiModalsShell\b[\s\S]*\bAppMetadataInfoModalsShell\b[\s\S]*\}/,
     'app-root-overlay-shell-components must register AppMetadataInfoModalsShell locally'
 );
 assertRootShellCtx({
@@ -2864,7 +2762,7 @@ assert.match(
 );
 assert.match(
     appTrackListModalComponent,
-    /template:\s*`[\s\S]*v-if="showTrackList"[\s\S]*trackListData\.name[\s\S]*trackListSearchQuery[\s\S]*trackListData\.items[\s\S]*startDividerDrag[\s\S]*startTrackDrag[\s\S]*deleteTrackFromList[\s\S]*openSplitSlider[\s\S]*setTrackNow[\s\S]*clearTrackTime[\s\S]*deleteCurrentSchedule[\s\S]*`/,
+    /template:\s*`[\s\S]*v-if="showTrackList"[\s\S]*trackListData\.name[\s\S]*trackListSearchQuery[\s\S]*trackListRows[\s\S]*startDividerDrag[\s\S]*startTrackDrag[\s\S]*deleteTrackFromList[\s\S]*openSplitSlider[\s\S]*setTrackNow[\s\S]*clearTrackTime[\s\S]*deleteCurrentSchedule[\s\S]*`/,
     'app-track-list-modal component must own the Track List template, including search, track cards, timing controls, and deletion'
 );
 assert.match(
@@ -3776,7 +3674,7 @@ for (const leakedRootReturnField of [
 }
 assert.doesNotMatch(
     indexHtml,
-    /<div v-if="showInputModal" class="modal-overlay z-\[10000\]"[\s\S]*?inputModalConfig\.title[\s\S]*?confirmInputModal[\s\S]*?<\/div>\s*<\/div>/,
+    /<div v-if="showInputModal" class="modal-overlay modal-overlay--input"[\s\S]*?inputModalConfig\.title[\s\S]*?confirmInputModal[\s\S]*?<\/div>\s*<\/div>/,
     'index.html should not retain the inline universal input modal DOM after app-input-modal extraction'
 );
 
@@ -3876,7 +3774,7 @@ for (const leakedRootReturnField of [
 }
 assert.doesNotMatch(
     indexHtml,
-    /<div v-if="showConfirmModal" class="modal-overlay z-\[9999\]"[\s\S]*?confirmModalConfig\.title[\s\S]*?handleConfirmAction[\s\S]*?<\/div>\s*<\/div>/,
+    /<div v-if="showConfirmModal" class="modal-overlay modal-overlay--confirm"[\s\S]*?confirmModalConfig\.title[\s\S]*?handleConfirmAction[\s\S]*?<\/div>\s*<\/div>/,
     'index.html should not retain the inline confirm and alert modal DOM after app-confirm-modal extraction'
 );
 
@@ -4507,12 +4405,12 @@ assert.match(
 );
 assert.match(
     appInputModalComponent,
-    /v-if="showInputModal"\s+class="modal-overlay z-\[10000\]"/,
+    /v-if="showInputModal"\s+class="modal-overlay modal-overlay--input"/,
     'input modal must layer above the mobile new-task overlay'
 );
 assert.match(
     appConfirmModalComponent,
-    /v-if="showConfirmModal"\s+class="modal-overlay z-\[9999\]"/,
+    /v-if="showConfirmModal"\s+class="modal-overlay modal-overlay--confirm"/,
     'confirm and alert modal must layer above the mobile new-task overlay'
 );
 
@@ -5097,7 +4995,7 @@ assert.match(
 
 assert.match(
     scheduleTaskActivationFeature,
-    /const\s+openTrackListForTask\s*=\s*\(task\)\s*=>/,
+    /const\s+openTrackListForTask\s*=\s*\(task\b[^)]*\)\s*=>/,
     'schedule-task-activation feature must own TrackList opening from a schedule block'
 );
 
@@ -5115,8 +5013,8 @@ assert.match(
 
 assert.match(
     appLazyFeatureWiringsModule,
-    /registerTaskEditorFeature\(\{[\s\S]{0,2200}clearPoolRecord:\s*\(\.\.\.args\)\s*=>\s*helpers\.clearPoolRecord\(\.\.\.args\)[\s\S]{0,240}clearAggregateRecords:\s*\(\.\.\.args\)\s*=>\s*helpers\.clearAggregateRecords\(\.\.\.args\)/,
-    'lazy wirings must inject schedule deletion cleanup helpers into task-editor lazily because schedule-deletion registers later'
+    /registerTaskEditorFeature\(\{[\s\S]{0,2200}removeBooking:\s*\(\.\.\.args\)\s*=>\s*helpers\.removeBooking\(\.\.\.args\)/,
+    'task-editor must use the shared booking removal operation'
 );
 
 assert.match(
@@ -6081,8 +5979,8 @@ assert.match(
 
 assert.match(
     scheduleDeletionFeature,
-    /const\s+clearAggregateRecords\s*=\s*\(task,\s*preserveRecords\s*=\s*false\)\s*=>/,
-    'schedule-deletion feature must own aggregate schedule record cleanup'
+    /const\s+removeBooking\s*=\s*\(reference,/,
+    'schedule-deletion feature must own the booking removal operation'
 );
 
 for (const leakedRootReturnField of [
@@ -6098,7 +5996,7 @@ for (const leakedRootReturnField of [
 
 assert.match(
     appScript,
-    /const\s+scheduleDeletionFeatureProxy\s*=\s*wireScheduleDeletionFeature\(assembly[\s\S]*const\s+isResourceCompleted\s*=\s*scheduleDeletionFeatureProxy\.method\('isResourceCompleted'\);[\s\S]*const\s+deleteCurrentSchedule\s*=\s*scheduleDeletionFeatureProxy\.method\('deleteCurrentSchedule'\);[\s\S]*const\s+clearPoolRecord\s*=\s*scheduleDeletionFeatureProxy\.method\('clearPoolRecord'\);[\s\S]*const\s+clearAggregateRecords\s*=\s*scheduleDeletionFeatureProxy\.method\('clearAggregateRecords'\);/,
+    /const\s+scheduleDeletionFeatureProxy\s*=\s*wireScheduleDeletionFeature\(assembly[\s\S]*const\s+deleteCurrentSchedule\s*=\s*scheduleDeletionFeatureProxy\.method\('deleteCurrentSchedule'\);[\s\S]*const\s+removeBooking\s*=\s*scheduleDeletionFeatureProxy\.method\('removeBooking'\);/,
     'app.js must proxy protected deletion helpers through the shared lazy feature proxy'
 );
 
@@ -6159,8 +6057,14 @@ assert.doesNotMatch(
 
 assert.match(
     authFeature,
-    /const\s+handlePageUnload\s*=\s*\(\)\s*=>/,
-    'auth feature must own page-unload forced cloud save behavior'
+    /import \{ registerWorkspaceSyncFeature \} from '\.\/workspace-sync\.js';/,
+    'auth delegates workspace synchronization through its feature boundary'
+);
+
+assert.match(
+    readFileSync(new URL('../app/scripts/features/workspace-sync.js', import.meta.url), 'utf8'),
+    /const\s+handlePageUnload\s*=\s*\(event\)\s*=>/,
+    'workspace sync must own page-unload data protection'
 );
 
 assert.doesNotMatch(
@@ -6783,44 +6687,9 @@ assert.doesNotMatch(
 );
 
 assert.match(
-    importCsvFeature,
-    /const\s+toggleProjectCollapse\s*=\s*\(projectName\)\s*=>/,
-    'import-csv feature must own CSV project group collapse toggling'
-);
-
-assert.match(
-    importCsvFeature,
-    /const\s+toggleAllProjectCollapse\s*=\s*\(\)\s*=>/,
-    'import-csv feature must own CSV project group collapse-all toggling'
-);
-
-assert.match(
-    importCsvFeature,
-    /const\s+triggerCSV\s*=\s*\(\)\s*=>/,
-    'import-csv feature must own CSV input triggering'
-);
-
-assert.match(
-    importCsvFeature,
-    /import\s*\{\s*parseCSVLine,\s*parseCSVRobust\s*\}\s*from\s*'\.\.\/utils\/csv\.js';/,
-    'import-csv feature must reuse CSV text parsing from utils/csv.js'
-);
-assert.doesNotMatch(
-    importCsvFeature,
-    /function parseCSVRobust\(text\)\s*\{/,
-    'import-csv feature must not reimplement CSV parsing after utils/csv.js extraction'
-);
-
-assert.match(
     importDataFeature,
     /export function registerImportDataFeature/,
-    'import-data feature must expose a registration function for CSV/MIDI import orchestration'
-);
-
-assert.match(
-    importDataFeature,
-    /loadImportCsvFeature[\s\S]*import\('\.\/import-csv\.js'\)[\s\S]*registerImportCsvFeature/,
-    'import-data feature must lazy-load CSV import registration instead of statically importing it into the initial app graph'
+    'import-data feature must expose a registration function for MIDI import orchestration'
 );
 
 assert.match(
@@ -6832,13 +6701,7 @@ assert.match(
 assert.doesNotMatch(
     importDataFeature,
     /from '\.\/import-(?:csv|midi)\.js';/,
-    'import-data feature must not statically import CSV/MIDI import modules after lazy registration extraction'
-);
-
-assert.match(
-    importDataFeature,
-    /importCsvFeaturePromise/,
-    'import-data feature must cache the lazy CSV import feature registration'
+    'import-data feature must not statically import MIDI import modules after lazy registration extraction'
 );
 
 assert.match(
@@ -6850,13 +6713,13 @@ assert.match(
 assert.match(
     importDataDependencyLoaderModule,
     /export function createImportDataDependencyLoader\(\{\s*loadMidiSmf\s*\}\s*=\s*\{\}\)\s*\{/,
-    'import-data dependency loader service must expose a factory for low-frequency CSV/MIDI import wiring'
+    'import-data dependency loader service must expose a factory for low-frequency MIDI import wiring'
 );
 
 assert.match(
     importDataDependencyLoaderModule,
-    /Promise\.all\(\[\s*import\(['"]\.\.\/features\/import-data\.js['"]\),\s*import\(['"]\.\.\/utils\/csv\.js['"]\),\s*import\(['"]\.\.\/utils\/midi\.js['"]\),?\s*\]\)/,
-    'import-data dependency loader service must own the dynamic import-data, CSV utility, and MIDI utility imports'
+    /Promise\.all\(\[\s*import\(['"]\.\.\/features\/import-data\.js['"]\),\s*import\(['"]\.\.\/utils\/midi\.js['"]\),?\s*\]\)/,
+    'import-data dependency loader service must own the dynamic import-data and MIDI utility imports'
 );
 
 assert.match(
@@ -6867,7 +6730,7 @@ assert.match(
 
 assert.doesNotMatch(
     appScript,
-    /import\(['"]\.\/features\/import-data\.js['"]\)|import\(['"]\.\/utils\/csv\.js['"]\)|import\(['"]\.\/utils\/midi\.js['"]\)/,
+    /import\(['"]\.\/features\/import-data\.js['"]\)|import\(['"]\.\/utils\/midi\.js['"]\)/,
     'app.js must not retain direct dynamic imports for import-data internals after dependency loader extraction'
 );
 
@@ -6880,7 +6743,7 @@ assert.doesNotMatch(
 assert.match(
     appScript,
     /wireImportDataFeature\(assembly/,
-    'app.js must register import-data orchestration instead of direct CSV/MIDI import wiring'
+    'app.js must register import-data orchestration instead of direct MIDI import wiring'
 );
 
 assert.doesNotMatch(
@@ -6891,8 +6754,8 @@ assert.doesNotMatch(
 
 assert.doesNotMatch(
     appScript,
-    /const\s+toggleProjectCollapse\s*=\s*\(pName\)\s*=>|const\s+allGroups\s*=\s*groupedCsvData\.value\.map\(g\s*=>\s*g\.projectName\)|document\.getElementById\('csv-import-input'\)/,
-    'app.js should not retain CSV project collapse toggling, collapse-all, or input trigger implementation after extraction'
+    /\btoggleProjectCollapse\b|\bgroupedCsvData\b|\bconfirmCsvImport\b|csv-import-input/,
+    'the app bootstrap must not reference removed CSV import handlers or state'
 );
 
 assert.match(
@@ -7073,8 +6936,8 @@ assert.doesNotMatch(
 
 assert.match(
     appScript,
-    /const\s+importDataFeatureProxy\s*=\s*wireImportDataFeature\(assembly[\s\S]*const\s+calculateRowStatusText\s*=\s*importDataFeatureProxy\.method\('calculateRowStatusText'\);[\s\S]*const\s+confirmCsvImport\s*=\s*importDataFeatureProxy\.method\('confirmCsvImport'\);[\s\S]*const\s+triggerMidiImportForProject\s*=\s*importDataFeatureProxy\.method\('triggerMidiImportForProject'\);[\s\S]*const\s+selectImportGroup\s*=\s*importDataFeatureProxy\.method\('selectImportGroup'\);/,
-    'app.js must proxy CSV/MIDI import helpers through the shared lazy import-data feature proxy'
+    /const\s+importDataFeatureProxy\s*=\s*wireImportDataFeature\(assembly[\s\S]*const\s+triggerMidiImportForProject\s*=\s*importDataFeatureProxy\.method\('triggerMidiImportForProject'\);[\s\S]*const\s+selectImportGroup\s*=\s*importDataFeatureProxy\.method\('selectImportGroup'\);/,
+    'app.js must proxy MIDI import helpers through the shared lazy import-data feature proxy'
 );
 
 assert.doesNotMatch(
@@ -7121,7 +6984,7 @@ assert.match(
 
 assert.match(
     selectionFeature,
-    /const\s+selectScheduleTask\s*=\s*\(id\)\s*=>/,
+    /const\s+selectScheduleTask\s*=\s*\(reference\)\s*=>/,
     'selection feature must own schedule task selection and sidebar follow-scroll behavior'
 );
 
@@ -7732,7 +7595,7 @@ assert.doesNotMatch(
 
 assert.match(
     splitTaskFeature,
-    /const\s+checkCanDeleteSplit\s*=\s*\(item\)\s*=>/,
+    /const\s+checkCanDeleteSplit\s*=\s*\(item,\s*\{[\s\S]*?\}\s*=\s*\{\}\)\s*=>/,
     'split-task feature must own split-family delete-order protection'
 );
 
@@ -7744,25 +7607,25 @@ assert.match(
 
 assert.match(
     splitTaskFeature,
-    /const\s+getSplitFamilyMembers\s*=\s*\(item\)\s*=>/,
+    /const\s+getSplitFamilyMembers\s*=\s*\(item,\s*pool[^)]*\)\s*=>/,
     'split-task feature must own connected split-family member lookup'
 );
 
 assert.match(
     splitTaskFeature,
-    /const\s+syncFamilySharedIdentity\s*=\s*\(item,\s*fields\)\s*=>/,
+    /const\s+syncFamilySharedIdentity\s*=\s*\(item,\s*fields,\s*workspace[^)]*\)\s*=>/,
     'split-task feature must own split-family shared identity synchronization'
 );
 
 assert.match(
     splitTaskFeature,
-    /const\s+syncFamilyOrchestration\s*=\s*\(item,\s*newOrch\)\s*=>/,
+    /const\s+syncFamilyOrchestration\s*=\s*\(item,\s*newOrch,\s*workspace\)\s*=>/,
     'split-task feature must own split-family orchestration synchronization'
 );
 
 assert.match(
     splitTaskFeature,
-    /const\s+syncScheduledDurationsFromFamily\s*=\s*\(item,\s*viewType\s*=\s*null\)\s*=>/,
+    /const\s+syncScheduledDurationsFromFamily\s*=\s*\(item,\s*viewType\s*=\s*null,\s*workspace\)\s*=>/,
     'split-task feature must own scheduled split-family duration synchronization'
 );
 
@@ -7907,20 +7770,22 @@ const requiredFiles = [
     'app/scripts/utils/format.js',
     'app/scripts/utils/id.js',
     'app/scripts/utils/midi.js',
-    'app/scripts/utils/csv.js',
     'app/scripts/utils/split-state.js',
     'app/scripts/utils/sidebar-tabs.js',
     'app/scripts/services/storage-service.js',
     'app/scripts/services/supabase-service.js',
+    'app/scripts/services/workspace-sync-journal.js',
+    'app/scripts/services/workspace-upload-queue.js',
     'app/scripts/services/app-dependencies.js',
     'app/scripts/services/app-vue-runtime.js',
     'app/scripts/features/schedule.js',
     'app/scripts/features/settings.js',
-    'app/scripts/features/import-csv.js',
     'app/scripts/features/import-midi.js',
     'app/scripts/features/auth.js',
     'app/scripts/features/schedule-drag-drop.js',
     'app/scripts/features/schedule-task-activation.js',
+    'app/scripts/domain/booking-operations.js',
+    'app/scripts/domain/workspace-command.js',
     'app/scripts/features/mobile-auto-scroll.js',
     'app/scripts/features/mobile-drag-ghost.js',
     'app/scripts/features/mobile-touch-start.js',
@@ -7931,6 +7796,8 @@ const requiredFiles = [
     'app/scripts/features/mobile-ui.js',
     'app/scripts/features/calendar-view.js',
     'app/scripts/features/sidebar-stats.js',
+    'app/scripts/features/sidebar-filters.js',
+    'app/scripts/components/app-sidebar-filter.js',
     'app/scripts/features/task-editor.js',
     'app/scripts/features/track-list.js',
     'app/scripts/features/track-list-layout.js',
@@ -8134,6 +8001,8 @@ for (const relativePath of requiredFiles) {
     feature.selectImportGroup(refs.midiImportData.value[0], 'Woodwinds');
     assert.equal(refs.midiImportData.value[0].group, 'Woodwinds', 'selecting an import group should update the row group');
 
+    refs.settings.projects.push({ id: 'P_MIDI', midiData: {} });
+    refs.managingProject.value = refs.settings.projects[0];
     const OriginalFileReader = globalThis.FileReader;
     globalThis.FileReader = class {
         readAsBinaryString() {
@@ -8156,7 +8025,6 @@ for (const relativePath of requiredFiles) {
 
     const historyCalls = [];
     const successHaptics = [];
-    refs.managingProject.value = { id: 'P_MIDI', midiData: {} };
     refs.midiViewMode.value = 'tracks';
     refs.midiImportData.value = [{
         id: 10,
@@ -8879,414 +8747,6 @@ for (const relativePath of requiredFiles) {
 
 {
     const refs = {
-        csvSearchQuery: vueRef(''),
-        csvImportData: vueRef([
-            { projectName: 'Project A', name_real: 'Cue 1', name_merge: 'Cue', playerName: 'Alice', selected: true, hasRecData: true, hasEditData: true, recStatusText: 'NEW', editStatusText: 'NEW' },
-            { projectName: 'Project B', name_real: 'Cue 2', name_merge: 'Cue', playerName: 'Bob', selected: true, hasRecData: true, hasEditData: true, recStatusText: 'NEW', editStatusText: 'NEW' },
-        ]),
-        csvImportConfig: vueReactive({
-            showSkipRows: true,
-            importTypes: { tasks: true, time: true, orch: true },
-            nameStrategy: 'merge',
-        }),
-        activeImportTab: vueRef('rec'),
-        collapsedProjects: vueReactive(new Set()),
-        rawCsvRows: vueRef([]),
-        csvHeadersMap: vueRef({}),
-        showCsvImportModal: vueRef(false),
-        itemPool: vueRef([]),
-        scheduledTasks: vueRef([]),
-        currentSessionId: vueRef('S_DEFAULT'),
-    };
-    const feature = registerImportCsvFeature({
-        refs,
-        state: {
-            settings: {
-                projects: [],
-                instruments: [],
-                musicians: [],
-            },
-        },
-        utils: {
-            formatSecs: (value) => String(value),
-            parseTime: () => 0,
-            normalizeDate: (value) => value,
-            getOrchString: () => '',
-            getNameById: () => '',
-            getOrCreateSettingItem: () => '',
-            calculateEstTime: () => '',
-            generateUniqueId: () => 'NEW',
-        },
-        actions: {
-            pushHistory: () => {},
-            openAlertModal: () => {},
-            autoUpdateEfficiency: () => {},
-            autoResizeSchedules: () => {},
-        },
-    });
-
-    assert.equal(feature.groupedCsvData.value.find((group) => group.projectName === 'Project A').expanded, true, 'CSV project groups should start expanded when not in collapsedProjects');
-    feature.toggleProjectCollapse('Project A');
-    assert.equal(refs.collapsedProjects.has('Project A'), true, 'CSV project collapse toggle should add an expanded project to collapsedProjects');
-    assert.equal(feature.groupedCsvData.value.find((group) => group.projectName === 'Project A').expanded, false, 'grouped CSV data should reflect a collapsed project');
-    feature.toggleProjectCollapse('Project A');
-    assert.equal(refs.collapsedProjects.has('Project A'), false, 'CSV project collapse toggle should remove an already collapsed project');
-    assert.equal(feature.groupedCsvData.value.find((group) => group.projectName === 'Project A').expanded, true, 'grouped CSV data should reflect an expanded project after toggling again');
-    feature.toggleAllProjectCollapse();
-    assert.deepEqual([...refs.collapsedProjects].sort(), ['Project A', 'Project B'], 'CSV collapse-all should collapse every visible project group');
-    feature.toggleAllProjectCollapse();
-    assert.equal(refs.collapsedProjects.size, 0, 'CSV collapse-all should expand all groups when every visible group is collapsed');
-}
-
-{
-    const refs = {
-        csvSearchQuery: vueRef(''),
-        csvImportData: vueRef([]),
-        csvImportConfig: vueReactive({
-            showSkipRows: true,
-            importTypes: { tasks: true, time: true, orch: true },
-            nameStrategy: 'merge',
-        }),
-        activeImportTab: vueRef('rec'),
-        collapsedProjects: vueReactive(new Set()),
-        rawCsvRows: vueRef([]),
-        csvHeadersMap: vueRef({}),
-        showCsvImportModal: vueRef(false),
-        itemPool: vueRef([]),
-        scheduledTasks: vueRef([]),
-        currentSessionId: vueRef('S_DEFAULT'),
-    };
-    let clicked = 0;
-    const input = {
-        value: 'previous.csv',
-        click: () => {
-            clicked += 1;
-        },
-    };
-    const requestedIds = [];
-    const feature = registerImportCsvFeature({
-        refs,
-        state: {
-            settings: {
-                projects: [],
-                instruments: [],
-                musicians: [],
-            },
-        },
-        utils: {
-            formatSecs: (value) => String(value),
-            parseTime: () => 0,
-            normalizeDate: (value) => value,
-            getOrchString: () => '',
-            getNameById: () => '',
-            getOrCreateSettingItem: () => '',
-            calculateEstTime: () => '',
-            generateUniqueId: () => 'NEW',
-        },
-        actions: {
-            pushHistory: () => {},
-            openAlertModal: () => {},
-            autoUpdateEfficiency: () => {},
-            autoResizeSchedules: () => {},
-            getElementById: (id) => {
-                requestedIds.push(id);
-                return id === 'csv-import-input' ? input : null;
-            },
-        },
-    });
-
-    feature.triggerCSV();
-    assert.deepEqual(requestedIds, ['csv-import-input'], 'triggerCSV should query the CSV file input by id');
-    assert.equal(input.value, '', 'triggerCSV should clear the file input before opening it');
-    assert.equal(clicked, 1, 'triggerCSV should open the CSV file picker');
-}
-
-{
-    const refs = {
-        csvSearchQuery: vueRef(''),
-        csvImportData: vueRef([]),
-        csvImportConfig: vueReactive({
-            showSkipRows: true,
-            importTypes: { tasks: true, time: true, orch: true },
-            nameStrategy: 'merge',
-        }),
-        activeImportTab: vueRef('rec'),
-        collapsedProjects: vueReactive(new Set()),
-        rawCsvRows: vueRef([]),
-        csvHeadersMap: vueRef({}),
-        showCsvImportModal: vueRef(false),
-        itemPool: vueRef([{
-            id: 'OTHER_SESSION_ITEM',
-            sessionId: 'S1',
-            projectId: 'P1',
-            instrumentId: 'I1',
-            musicianId: 'M1',
-            name: 'Shared Cue',
-        }]),
-        scheduledTasks: vueRef([]),
-        currentSessionId: vueRef('S2'),
-    };
-    const targetList = [];
-    const feature = registerImportCsvFeature({
-        refs,
-        state: {
-            settings: {
-                projects: [{ id: 'P1', name: 'Project One' }],
-                instruments: [{ id: 'I1', name: 'Violin' }],
-                musicians: [{ id: 'M1', name: 'Alice' }],
-            },
-        },
-        utils: {
-            formatSecs: (value) => String(value),
-            parseTime: () => 0,
-            normalizeDate: (value) => value,
-            getOrchString: () => '',
-            getNameById: (id, type) => ({
-                project: { P1: 'Project One' },
-                instrument: { I1: 'Violin' },
-                musician: { M1: 'Alice' },
-            }[type]?.[id] || ''),
-            getOrCreateSettingItem: () => '',
-            calculateEstTime: () => '',
-            generateUniqueId: () => 'NEW',
-        },
-        actions: {
-            pushHistory: () => {},
-            openAlertModal: () => {},
-            autoUpdateEfficiency: () => {},
-            autoResizeSchedules: () => {},
-        },
-    });
-    const col = {
-        project: 0,
-        instName: 1,
-        duration: 2,
-        orchestration: 3,
-        playerName: 4,
-        instFamily: 5,
-        recDate: 6,
-        recStart: 7,
-        recEnd: 8,
-        recStudio: 9,
-        recEngineer: 10,
-        recOperator: -1,
-        recAssistant: -1,
-        recComments: -1,
-        edtDate: -1,
-        edtStart: -1,
-    };
-
-    feature.addDataToPrepared(
-        targetList,
-        ['Project One', 'Violin', '00:30', '', 'Alice', 'Strings', '2026-05-29', '09:00', '09:30', 'Studio', 'Engineer'],
-        col,
-        { forceName: 'Shared Cue' },
-    );
-
-    assert.equal(targetList[0].isDuplicate, false, 'CSV duplicate detection must ignore same-name items from other sessions');
-}
-
-{
-    const refs = {
-        csvSearchQuery: vueRef(''),
-        csvImportData: vueRef([]),
-        csvImportConfig: vueReactive({
-            showSkipRows: true,
-            importTypes: { tasks: true, time: true, orch: true },
-            nameStrategy: 'merge',
-        }),
-        activeImportTab: vueRef('rec'),
-        collapsedProjects: vueReactive(new Set()),
-        rawCsvRows: vueRef([]),
-        csvHeadersMap: vueRef({}),
-        showCsvImportModal: vueRef(false),
-        itemPool: vueRef([{
-            id: 'BOB_ITEM',
-            sessionId: 'S_DEFAULT',
-            projectId: 'P1',
-            instrumentId: 'I1',
-            musicianId: 'M_BOB',
-            name: 'Shared Cue',
-        }]),
-        scheduledTasks: vueRef([]),
-        currentSessionId: vueRef('S_DEFAULT'),
-    };
-    const targetList = [];
-    const feature = registerImportCsvFeature({
-        refs,
-        state: {
-            settings: {
-                projects: [{ id: 'P1', name: 'Project One' }],
-                instruments: [{ id: 'I1', name: 'Violin' }],
-                musicians: [
-                    { id: 'M_ALICE', name: 'Alice' },
-                    { id: 'M_BOB', name: 'Bob' },
-                ],
-            },
-        },
-        utils: {
-            formatSecs: (value) => String(value),
-            parseTime: () => 0,
-            normalizeDate: (value) => value,
-            getOrchString: () => '',
-            getNameById: (id, type) => ({
-                project: { P1: 'Project One' },
-                instrument: { I1: 'Violin' },
-                musician: { M_ALICE: 'Alice', M_BOB: 'Bob' },
-            }[type]?.[id] || ''),
-            getOrCreateSettingItem: () => '',
-            calculateEstTime: () => '',
-            generateUniqueId: () => 'NEW',
-        },
-        actions: {
-            pushHistory: () => {},
-            openAlertModal: () => {},
-            autoUpdateEfficiency: () => {},
-            autoResizeSchedules: () => {},
-        },
-    });
-    const col = {
-        project: 0,
-        instName: 1,
-        duration: 2,
-        orchestration: 3,
-        playerName: 4,
-        instFamily: 5,
-        recDate: 6,
-        recStart: 7,
-        recEnd: 8,
-        recStudio: 9,
-        recEngineer: 10,
-        recOperator: -1,
-        recAssistant: -1,
-        recComments: -1,
-        edtDate: -1,
-        edtStart: -1,
-    };
-
-    feature.addDataToPrepared(
-        targetList,
-        ['Project One', 'Violin', '00:30', '', 'Alice', 'Strings', '2026-05-29', '09:00', '09:30', 'Studio', 'Engineer'],
-        col,
-        { forceName: 'Shared Cue' },
-    );
-
-    assert.equal(targetList[0].isDuplicate, false, 'CSV duplicate detection must ignore same-name items assigned to a different musician');
-}
-
-{
-    const refs = {
-        csvSearchQuery: vueRef(''),
-        csvImportData: vueRef([]),
-        csvImportConfig: vueReactive({
-            showSkipRows: true,
-            importTypes: { tasks: true, time: true, orch: true },
-            nameStrategy: 'merge',
-        }),
-        activeImportTab: vueRef('rec'),
-        collapsedProjects: vueReactive(new Set()),
-        rawCsvRows: vueRef([]),
-        csvHeadersMap: vueRef({}),
-        showCsvImportModal: vueRef(false),
-        itemPool: vueRef([{
-            id: 'ALICE_ITEM',
-            sessionId: 'S_DEFAULT',
-            projectId: 'P1',
-            instrumentId: 'I1',
-            musicianId: 'M_ALICE',
-            name: 'Shared Cue',
-            musicDuration: '00:30',
-            records: {
-                musician: { recStart: '09:00', recEnd: '09:30' },
-                project: { recStart: '10:00', recEnd: '10:30' },
-            },
-        }]),
-        scheduledTasks: vueRef([
-            {
-                scheduleId: 'REC_MATCH',
-                sessionId: 'S_DEFAULT',
-                musicianId: 'M_ALICE',
-                date: '2026-05-29',
-                startTime: '09:00',
-                recordingInfo: { studio: 'Studio' },
-            },
-            {
-                scheduleId: 'EDT_MATCH',
-                sessionId: 'S_DEFAULT',
-                projectId: 'P1',
-                date: '2026-05-30',
-                startTime: '10:00',
-                editInfo: { studio: 'Edit Studio' },
-            },
-        ]),
-        currentSessionId: vueRef('S_DEFAULT'),
-    };
-    const targetList = [];
-    const feature = registerImportCsvFeature({
-        refs,
-        state: {
-            settings: {
-                projects: [{ id: 'P1', name: 'Project One' }],
-                instruments: [{ id: 'I1', name: 'Violin' }],
-                musicians: [{ id: 'M_ALICE', name: 'Alice' }],
-            },
-        },
-        utils: {
-            formatSecs: (value) => String(value),
-            parseTime: () => 0,
-            normalizeDate: (value) => value,
-            getOrchString: () => '',
-            getNameById: (id, type) => ({
-                project: { P1: 'Project One' },
-                instrument: { I1: 'Violin' },
-                musician: { M_ALICE: 'Alice' },
-            }[type]?.[id] || ''),
-            getOrCreateSettingItem: () => '',
-            calculateEstTime: () => '',
-            generateUniqueId: () => 'NEW',
-        },
-        actions: {
-            pushHistory: () => {},
-            openAlertModal: () => {},
-            autoUpdateEfficiency: () => {},
-            autoResizeSchedules: () => {},
-        },
-    });
-    const col = {
-        project: 0,
-        instName: 1,
-        duration: 2,
-        orchestration: 3,
-        playerName: 4,
-        instFamily: 5,
-        recDate: 6,
-        recStart: 7,
-        recEnd: 8,
-        recStudio: 9,
-        recEngineer: 10,
-        recOperator: -1,
-        recAssistant: -1,
-        recComments: -1,
-        edtDate: 11,
-        edtStart: 12,
-        edtEnd: 13,
-        edtRest: -1,
-        edtEngineer: -1,
-        edtStudio: 14,
-    };
-
-    feature.addDataToPrepared(
-        targetList,
-        ['Project One', 'Violin', '00:30', '', ' alice ', 'Strings', '2026-05-29', '09:00', '09:30', 'Studio', 'Engineer', '2026-05-30', '10:00', '10:30', 'Edit Studio'],
-        col,
-        { forceName: 'Shared Cue' },
-    );
-
-    assert.equal(targetList[0].isDuplicate, true, 'CSV duplicate detection must match existing musicians despite case and surrounding whitespace');
-}
-
-{
-    const refs = {
         isMobile: vueRef(true),
         isSidebarOpen: vueRef(true),
         sidebarTab: vueRef('musician'),
@@ -9588,7 +9048,6 @@ for (const relativePath of requiredFiles) {
         showCreditModal: vueRef(false),
         showMidiManager: vueRef(false),
         showMidiImportModal: vueRef(false),
-        showCsvImportModal: vueRef(false),
         showProjectInfoModal: vueRef(false),
         showDurationPicker: vueRef(true),
         showImportModal: vueRef(false),
@@ -10329,7 +9788,7 @@ for (const relativePath of requiredFiles) {
         sidebarTab: { value: 'musician' },
         trackListData: { value: { viewType: 'musician' } },
     };
-    const aggregateCleanupCalls = [];
+    const bookingRemovalCalls = [];
 
     const feature = registerTaskEditorFeature({
         refs,
@@ -10353,8 +9812,12 @@ for (const relativePath of requiredFiles) {
         actions: {
             checkCanDeleteSplit: () => true,
             restoreSplitTime: () => true,
-            clearPoolRecord: () => {},
-            clearAggregateRecords: (task) => aggregateCleanupCalls.push(task.scheduleId),
+            removeBooking: (task, { expectedBlock }) => {
+                assert.equal(expectedBlock, aggregateTask);
+                bookingRemovalCalls.push(task.scheduleId);
+                refs.scheduledTasks.value = [];
+                return true;
+            },
             cleanupEmptySchedules: () => {},
             openAlertModal: () => {},
             autoUpdateEfficiency: () => {},
@@ -10365,7 +9828,7 @@ for (const relativePath of requiredFiles) {
     feature.openEditModal(aggregateTask, 'schedule');
     await feature.deleteEditingItem();
 
-    assert.deepEqual(aggregateCleanupCalls, [991], 'deleting an aggregate schedule from Edit Event should clear aggregate records like Track List deletion');
+    assert.deepEqual(bookingRemovalCalls, [991], 'Edit Event delegates aggregate booking removal to the shared operation');
     assert.deepEqual(refs.scheduledTasks.value, [], 'deleting a schedule edit item should remove the scheduled task');
 }
 
@@ -10401,6 +9864,7 @@ for (const relativePath of requiredFiles) {
     };
     let historyCount = 0;
     const efficiencyCalls = [];
+    const sharedChanges = [];
 
     const feature = registerTaskEditorFeature({
         refs,
@@ -10412,7 +9876,10 @@ for (const relativePath of requiredFiles) {
             syncLegacySplitFields: () => {},
             rebalanceSplitFamilyDuration: () => ({ ok: true }),
             syncFamilyLegacyFields: () => {},
-            syncFamilySharedIdentity: () => {},
+            syncFamilySharedIdentity: (_item, fields, workspace) => {
+                sharedChanges.push(fields);
+                workspace.tasks[0].projectId = fields.projectId;
+            },
             syncFamilyOrchestration: () => {},
             syncFamilyTotalDuration: () => {},
             syncScheduledDurationsFromFamily: () => {},
@@ -10441,11 +9908,12 @@ for (const relativePath of requiredFiles) {
     refs.editingItem.value.projectId = 'P2';
     feature.saveEdit();
 
-    assert.notEqual(refs.scheduledTasks.value[0], scheduledBeforeSave, 'saving a pool item should replace related scheduled copies to refresh Vue');
+    assert.equal(refs.scheduledTasks.value[0], scheduledBeforeSave, 'saving a pool item keeps the live booking reference for open views');
     assert.equal(refs.scheduledTasks.value[0].musicDuration, '00:45:00', 'saving a pool item should sync duration to scheduled copies');
     assert.equal(refs.scheduledTasks.value[0].ratio, 10, 'saving a pool item should sync ratio to scheduled copies');
     assert.equal(refs.scheduledTasks.value[0].estDuration, '00:45:00|10', 'saving a pool item should sync recalculated estimated duration to scheduled copies');
     assert.equal(refs.scheduledTasks.value[0].projectId, 'P2', 'saving a pool item should sync changed project identity to scheduled copies');
+    assert.deepEqual(sharedChanges, [{ projectId: 'P2' }], 'only changed identity fields should propagate');
     assert.equal(refs.showEditor.value, false, 'saving a pool edit should close the editor');
     assert.equal(historyCount, 1, 'saving a pool edit should push history once');
     assert.deepEqual(efficiencyCalls, [['M1', 'musician']], 'saving a pool edit must not treat the project as an editor');
@@ -10779,9 +10247,17 @@ for (const relativePath of requiredFiles) {
     refs.confirmModalConfig.onCancel = () => { cancelled = true; };
     feature.closeConfirmModal();
     assert.equal(cancelled, true, 'closing confirm modal directly should preserve existing cancel behavior');
+    assert.equal(refs.confirmModalConfig.onConfirm, null, 'closing clears the dismissed confirmation callback');
+    assert.equal(refs.confirmModalConfig.onCancel, null, 'closing clears the dismissed cancel callback');
+    let backupExported = false;
+    feature.openConfirmModal('Sync', 'Read cloud revision?', () => {
+        feature.openConfirmModal('Local recovery', 'Export losing changes?', () => { backupExported = true; });
+    });
+    feature.handleConfirmAction();
     await new Promise((resolveDelay) => setTimeout(resolveDelay, 330));
-    assert.equal(refs.confirmModalConfig.onConfirm, null, 'confirm modal callbacks should still be cleared after the original delay');
-    assert.equal(refs.confirmModalConfig.onCancel, null, 'confirm modal cancel callback should still be cleared after the original delay');
+    assert.equal(refs.showConfirmModal.value, true, 'a confirmation opened by the previous action stays visible');
+    feature.handleConfirmAction();
+    assert.equal(backupExported, true, 'closing the previous confirmation cannot invalidate the new action');
 
     feature.openInputModal('Rename', '  Old Name  ', 'Name', (value) => { inputValue = value; }, 'Helpful hint');
     await Promise.resolve();
@@ -10922,6 +10398,7 @@ for (const relativePath of requiredFiles) {
         ratio: 24,
         estDuration: '02:30 x24',
         name: 'Flute 1 2',
+        partName: '',
         recordsReady: true,
     }, 'adding a draft item should preserve duplicate-name numbering, ratio, estimate, and record initialization');
     assert.equal(state.newItem._autoSuggestedName, null, 'adding a draft item should clear the auto-suggested name marker');
@@ -11095,7 +10572,11 @@ for (const relativePath of requiredFiles) {
     state.settings.marker = 'live';
     feature.pushHistory();
     assert.equal(refs.historyIndex.value, 2, 'pushHistory should append after the current index');
-    assert.deepEqual(JSON.parse(refs.history.value.at(-1)), migrateWorkflowContent({ pool: refs.itemPool.value, tasks: refs.scheduledTasks.value, settings: state.settings }), 'pushHistory should snapshot normalized workflow data');
+    assert.deepEqual(refs.history.value.at(-1), migrateWorkflowContent({
+        pool: refs.itemPool.value,
+        tasks: refs.scheduledTasks.value,
+        settings: { ...state.settings, lastSessionId: refs.currentSessionId.value },
+    }), 'pushHistory should snapshot normalized workflow data and the active session');
 
     refs.history.value = Array.from({ length: 50 }, (_, index) => JSON.stringify({ pool: [{ id: index }], tasks: [], settings: {} }));
     refs.historyIndex.value = 49;
@@ -11165,10 +10646,11 @@ for (const relativePath of requiredFiles) {
 
     refs.scheduledTasks.value = [];
     feature.exportToICS();
-    assert.equal(alerts.at(-1)[0], '日程表是空的', 'ICS export should alert when schedule is empty');
+    assert.equal(alerts.at(-1)[0], '当前日程是空的', 'ICS export should alert when the active session is empty');
 
     refs.scheduledTasks.value = [{
         scheduleId: 42,
+        sessionId: 'S_OLD',
         date: '2026-05-29',
         startTime: '09:15',
         estDuration: '00:45:00',
@@ -11193,8 +10675,8 @@ for (const relativePath of requiredFiles) {
     assert.deepEqual(JSON.parse(downloads.at(-1).content), migrateWorkflowContent({
         pool: refs.itemPool.value,
         tasks: refs.scheduledTasks.value,
-        settings: state.settings,
-    }), 'JSON export should snapshot pool, tasks, and settings');
+        settings: { ...state.settings, lastSessionId: refs.currentSessionId.value },
+    }), 'JSON export should snapshot pool, tasks, settings, and the active session');
 
     feature.importJSON();
     assert.equal(feature.showImportModal.value, true, 'importJSON should show the restore modal');
@@ -11219,9 +10701,9 @@ for (const relativePath of requiredFiles) {
         },
     };
     feature.handleJSONFile(event);
-    assert.deepEqual(refs.itemPool.value, [{ id: 'RESTORED',editorId:'' }], 'JSON import should restore pool data');
+    assert.deepEqual(refs.itemPool.value, [{ id: 'RESTORED',editorId:'',partName:'' }], 'JSON import should restore pool data');
     assert.deepEqual(refs.scheduledTasks.value, [{ scheduleId: 99,stage:'rec',editorId:'' }], 'JSON import should restore scheduled tasks');
-    assert.equal(state.settings.marker, 'restored', 'JSON import should merge settings');
+    assert.equal(state.settings.marker, 'restored', 'JSON import should restore settings from the backup');
     assert.equal(refs.currentSessionId.value, 'S_RESTORED', 'JSON import should restore the last active session when the backup contains a valid session id');
     assert.equal(historyCount, 2, 'JSON import should push history before and after restore');
     assert.equal(feature.showImportModal.value, false, 'JSON import should close the restore modal after success');
@@ -11445,7 +10927,7 @@ for (const relativePath of requiredFiles) {
     };
     const refs = {
         itemPool: { value: [poolItem] },
-        scheduledTasks: { value: [{ scheduleId: 1, templateId: 'TEMPLATE1' }, { scheduleId: 2 }] },
+        scheduledTasks: { value: [{ scheduleId: 1, templateId: 'TEMPLATE1', musicianId: 'M1' }, { scheduleId: 2 }] },
         currentSessionId: { value: 'S_DEFAULT' },
         trackListData: { value: { taskRef: { scheduleId: 1, templateId: 'TEMPLATE1', musicianId: 'M1' } } },
         showTrackList: { value: true },
@@ -11485,7 +10967,7 @@ for (const relativePath of requiredFiles) {
         musician: { actualDuration: '00:10', recStart: '09:00', recEnd: '09:10', breakMinutes: 5 },
         project: { actualDuration: '00:20', recStart: '10:00', recEnd: '10:20', breakMinutes: 3 },
         instrument: { actualDuration: '00:30', recStart: '11:00', recEnd: '11:30', breakMinutes: 2 },
-    }, 'single-template schedule deletion only clears its own stage');
+    }, 'single-template booking removal preserves actual records');
     assert.deepEqual(efficiencyCalls, [], 'removing an allocation preserves actual records');
     assert.equal(refs.showTrackList.value, false, 'schedule deletion should close TrackList');
     assert.equal(historyCount, 1, 'schedule deletion should push history once');
@@ -11560,7 +11042,7 @@ for (const relativePath of requiredFiles) {
         { scheduleId: 'OTHER_SESSION', musicianId: 'M10', date: '2026-05-29', startTime: '08:00', sessionId: 'S2' },
     ];
 
-    feature.clearAggregateRecords({ scheduleId: 'TARGET', musicianId: 'M10' });
+    assert.equal(feature.removeBooking({ scheduleId: 'TARGET', musicianId: 'M10' }), true);
     assert.deepEqual(
         aggregateCleanupItems[0].records.musician,
         { actualDuration: '00:11', recStart: '09:00', recEnd: '09:11', breakMinutes: 1 },
@@ -11568,12 +11050,12 @@ for (const relativePath of requiredFiles) {
     );
     assert.deepEqual(
         aggregateCleanupItems[1].records.musician,
-        { actualDuration: '', recStart: '', recEnd: '', breakMinutes: 0 },
-        'aggregate cleanup should clear records for the matching section',
+        { actualDuration: '00:12', recStart: '09:20', recEnd: '09:32', breakMinutes: 2 },
+        'aggregate booking removal should preserve execution records',
     );
     assert.equal(aggregateCleanupItems[2].splitViews.musician.sectionIndex, 1, 'aggregate cleanup should shift only the affected stage section');
     assert.equal(aggregateCleanupItems[3].sectionIndex, 1, 'aggregate cleanup should not shift other resources');
-    assert.deepEqual(efficiencyCalls.at(-1), ['M10', 'musician'], 'aggregate cleanup should refresh matching resource efficiency when records were cleared');
+    assert.equal(aggregateCleanupItems[1].splitViews.musician.sectionIndex, -1, 'work in a deleted legacy section becomes unbooked');
 }
 
 {
@@ -11677,6 +11159,7 @@ for (const relativePath of requiredFiles) {
     const statusChanges = [];
     const fetchCalls = [];
     const saveCalls = [];
+    const localWrites = [];
 
     const feature = registerAuthFeature({
         refs,
@@ -11691,7 +11174,7 @@ for (const relativePath of requiredFiles) {
             storageService: {
                 loadData: () => null,
                 setItem: () => {},
-                saveData: () => {},
+                saveData: (key, value) => localWrites.push([key, value]),
                 clearAll: () => {},
             },
             supabaseService: {
@@ -11723,13 +11206,15 @@ for (const relativePath of requiredFiles) {
 
     refs.saveStatus.value = 'unsaved';
     await feature.handlePageUnload();
-    assert.deepEqual(fetchCalls, ['USER_1'], 'page unload should force a final cloud save for unsaved changes');
-    assert.equal(saveCalls.length, 1, 'page unload should persist one cloud payload');
-    assert.equal(saveCalls[0].version, 4, 'page unload should increment from the server version during forced save');
-    assert.deepEqual(saveCalls[0].data.pool, migrateWorkflowContent({pool:refs.itemPool.value}).pool, 'page unload should save the current pool');
-    assert.deepEqual(saveCalls[0].data.tasks, migrateWorkflowContent({tasks:refs.scheduledTasks.value}).tasks, 'page unload should save the current scheduled tasks');
-    assert.equal(saveCalls[0].data.settings.lastSessionId, 'S1', 'page unload should preserve the current session id in settings');
-    assert.equal(statusChanges[0], 'saving', 'page unload should mark the cloud save as saving');
+    assert.deepEqual(fetchCalls, [], 'page unload should not depend on a network request');
+    assert.equal(saveCalls.length, 0, 'page unload should save a local transaction only');
+    const [key, draft] = localWrites.at(-1);
+    assert.equal(key, 'musche_workflow_unsynced_v11:USER_1');
+    assert.equal(draft.version, 3, 'the draft should retain the last confirmed remote revision');
+    assert.deepEqual(draft.content.pool, migrateWorkflowContent({pool:refs.itemPool.value}).pool);
+    assert.deepEqual(draft.content.tasks, migrateWorkflowContent({tasks:refs.scheduledTasks.value}).tasks);
+    assert.equal(Object.hasOwn(draft.content.settings, 'lastSessionId'), false);
+    assert.deepEqual(statusChanges, []);
 }
 
 {
@@ -11811,8 +11296,8 @@ for (const relativePath of requiredFiles) {
     assert.equal(refs.localDataVersion.value, 7, 'cloud restore should preserve the loaded server version');
     assert.equal(refs.currentSessionId.value, 'S_DEFAULT', 'cloud restore should fall back to a valid default session when saved sessions are empty');
     assert.deepEqual(state.settings.sessions, [{ id: 'S_DEFAULT', name: '默认录音日程' }], 'cloud restore should recreate a default session when saved sessions are empty');
-    assert.equal(refs.itemPool.value.length, 1, 'empty restored cloud data should initialize demo data instead of leaving the app blank');
-    assert.equal(refs.scheduledTasks.value.length, 1, 'empty restored cloud data should initialize a demo schedule');
+    assert.equal(refs.itemPool.value.length, 0, 'an empty cloud pool should remain empty');
+    assert.equal(refs.scheduledTasks.value.length, 0, 'an empty cloud calendar should remain empty');
     assert.equal(historyCount, 1, 'cloud boot restore should push one history entry by default');
 }
 
@@ -12042,10 +11527,7 @@ for (const relativePath of requiredFiles) {
         },
     };
     const target = {
-        closest: (selector) => {
-            assert.equal(selector, '.grid-slot, .droppable-slot', 'touch move should search for valid schedule drop slots');
-            return nextSlot;
-        },
+        closest: (selector) => selector === '.grid-slot, .droppable-slot' ? nextSlot : null,
     };
     const autoScrollCalls = [];
     const autoScrollUpdates = [];
@@ -12331,11 +11813,6 @@ for (const relativePath of requiredFiles) {
                 return 1;
             },
             cancelAnimationFrameFn: () => {},
-            setTimeoutFn: (callback, delay) => {
-                assert.equal(delay, 0, 'mobile resize should defer save/conflict work with the original zero-delay timeout');
-                callback();
-                return delay;
-            },
             getDocumentBody: () => body,
             checkOverlap: () => false,
             openAlertModal: () => {},
@@ -12369,7 +11846,8 @@ for (const relativePath of requiredFiles) {
     });
 
     assert.equal(prevented, true, 'mobile resize move should prevent scrolling when cancelable');
-    assert.equal(task.estDuration, '2700s', 'mobile resize move should snap the resized duration to the 15-minute grid');
+    assert.equal(refs.mobileResizeState.draftDuration, '2700s', 'mobile resize previews should snap to the 15-minute grid');
+    assert.equal(task.estDuration, '1800s', 'mobile resize should keep the stored task unchanged until commit');
 
 
     feature.handleMobileResizeEnd({});
@@ -12635,6 +12113,7 @@ for (const relativePath of requiredFiles) {
 {
     const splitTask = {
         scheduleId: 'ACT_SPLIT',
+        sessionId: 'S1',
         date: '2026-05-29',
         startTime: '09:00',
         estDuration: '3600s',
@@ -12682,7 +12161,7 @@ for (const relativePath of requiredFiles) {
 
     assert.deepEqual(refs.scheduledTasks.value.map((task) => task.scheduleId), ['ACT_SPLIT', 1001], 'double-click split keeps the original block identity for stable allocations');
     assert.deepEqual(refs.scheduledTasks.value.map((task) => task.estDuration), ['1800s', '1800s'], 'double-click split should divide durations at the snapped click position');
-    assert.equal(refs.scheduledTasks.value[1].startTime, '9:30', 'double-click split should preserve the original non-padded hour formatting');
+    assert.equal(refs.scheduledTasks.value[1].startTime, '09:30', 'double-click split should use the standard padded clock time');
 
     assert.equal(historyCount, 1, 'double-click split should push one history entry');
 }
@@ -12793,6 +12272,7 @@ for (const relativePath of requiredFiles) {
 {
     const task = {
         scheduleId: 'SCHED_DRAG',
+        sessionId: 'S1',
         date: '2026-05-28',
         startTime: '09:00',
         estDuration: '1800s',
@@ -12935,6 +12415,7 @@ for (const relativePath of requiredFiles) {
 
     const conflictTask = {
         scheduleId: 'SCHED_CONFLICT',
+        sessionId: 'S1',
         projectId: 'P_CONFLICT',
         date: '2026-05-31',
         startTime: '10:00',
@@ -12974,13 +12455,14 @@ for (const relativePath of requiredFiles) {
         clientY: 100,
         target: { closest: (selector) => selector === '[data-date-str]' ? column : null },
     }, '2026-06-01');
-    assert.deepEqual(conflictAlerts.at(-1), ['时间冲突', '该时间段已有同类型的其他安排。'], 'conflicting week drops should show the original overlap alert');
+    assert.deepEqual(conflictAlerts.at(-1), ['时间冲突', '该时间段已有安排占用同一人员或录音棚。'], 'conflicting week drops should explain the resource conflict');
 
     assert.equal(JSON.stringify(refs.scheduledTasks.value), beforeConflictSnapshot, 'conflicting week drops must not mutate the scheduled task list');
     assert.equal(conflictHistoryCount, 0, 'conflicting week drops must not push history');
 
     const monthTask = {
         scheduleId: 'SCHED_MONTH',
+        sessionId: 'S1',
         musicianId: 'M_MONTH',
         date: '2026-06-02',
         startTime: '11:00',
@@ -13059,7 +12541,7 @@ for (const relativePath of requiredFiles) {
         actions: {
             getDocumentBody: () => body,
             checkOverlap: (...args) => {
-                assert.deepEqual(args, ['2026-05-29', '09:00', task.estDuration, 'TASK_DESKTOP_RESIZE', 'project', task], 'desktop resize should check overlap using the task resource type');
+                assert.deepEqual(args, ['2026-05-29', '09:00', refs.resizing.value.draftDuration, 'TASK_DESKTOP_RESIZE', 'project', task], 'desktop resize should check the preview using the task resource type');
                 return overlap;
             },
             openAlertModal: (...args) => alerts.push(args),
@@ -13084,7 +12566,8 @@ for (const relativePath of requiredFiles) {
     assert.equal(body.style.cursor, 'ns-resize', 'desktop resize init should set the resize cursor');
 
     feature.handleResizeMove({ clientY: 130 });
-    assert.equal(task.estDuration, '2700s', 'desktop resize move should snap the resized duration to the 15-minute grid');
+    assert.equal(refs.resizing.value.draftDuration, '2700s', 'desktop resize preview should snap to the 15-minute grid');
+    assert.equal(task.estDuration, '1800s', 'desktop resize should keep the stored task unchanged until commit');
 
     feature.handleResizeEnd();
     assert.equal(task.ratio, '1.5', 'desktop resize end should recalculate ratio when there is no conflict');
@@ -13098,12 +12581,11 @@ for (const relativePath of requiredFiles) {
         clientY: 200,
         target: { closest: () => taskEl },
     }, task);
-    task.estDuration = '2700s';
-    refs.resizing.value.originalDuration = '3600s';
+    feature.handleResizeMove({ clientY: 230 });
     overlap = true;
     feature.handleResizeEnd();
-    assert.equal(task.estDuration, '3600s', 'desktop resize end should roll back the duration when overlap is detected');
-    assert.deepEqual(alerts, [['冲突', '调整后的时间有重叠']], 'desktop resize conflict should preserve the original alert copy');
+    assert.equal(task.estDuration, '2700s', 'desktop resize should discard the preview when overlap is detected');
+    assert.deepEqual(alerts, [['冲突', '该时间段已有安排占用同一人员或录音棚。']], 'desktop resize should explain the resource conflict');
 
 }
 

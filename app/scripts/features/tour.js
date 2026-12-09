@@ -41,9 +41,9 @@ export function registerTourFeature(context) {
         title: '任务卡片',
         description: `
                     这是具体的待排程对象（如 Musician A）。
-                    <br>🟢 <b>绿色</b>：已排期
+                    <br>🔵 <b>蓝色</b>：已排期
                     <br>🔴 <b>红色</b>：缺时 (需增加排期)
-                    <br>🔵 <b>蓝色</b>：录制完成
+                    <br>🟢 <b>绿色</b>：已完成
                     <br>🟠 <b>橙色</b>：进行中
                     <hr style="margin:8px 0; opacity:0.2">
                     <b>长按拖拽</b>：直接将卡片拖到右侧日程表中。
@@ -69,7 +69,7 @@ export function registerTourFeature(context) {
                     主工作台，支持<b>周/月</b>视图切换。
                     <br>周视图中移动或拉伸任务块按 15 分钟吸附，按住 Command 可按 1 分钟微调。
                     <hr style="margin:8px 0; opacity:0.2">
-                    <b>双击日程块</b>：打开任务详情，记录实际工作时间、拆分任务，或新增返工记录。REC 与 EDIT 的工作记录分别统计。
+                    <b>双击日程块</b>：打开任务详情，记录实际工作时间或拆分任务。REC 与 EDIT 的工作记录分别统计。
                 `,
         side: 'left',
         align: 'center',
@@ -165,9 +165,9 @@ export function registerTourFeature(context) {
         title: '任务卡片',
         description: `
                     这是具体的待排程对象（如 Musician A）。
-                    <br>🟢 <b>绿色</b>：已排期
+                    <br>🔵 <b>蓝色</b>：已排期
                     <br>🔴 <b>红色</b>：缺时 (需增加排期)
-                    <br>🔵 <b>蓝色</b>：录制完成
+                    <br>🟢 <b>绿色</b>：已完成
                     <br>🟠 <b>橙色</b>：进行中
                     <hr style="margin:8px 0; opacity:0.2">
                     <b>长按拖拽</b>：直接将卡片拖到右侧日程表中。

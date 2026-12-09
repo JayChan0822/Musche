@@ -42,20 +42,6 @@ export const AppSettingsModal = {
 <!--                    </p>-->
                 </section>
 
-                <section class="p-4 rounded-xl bg-orange-500/10 border border-orange-500/20">
-                    <div class="flex justify-between items-center mb-3">
-                        <div>
-                            <h4 class="text-xs font-bold uppercase text-orange-600 dark:text-orange-400 mb-1">CSV Data Import</h4>
-                            <p class="text-[11px] opacity-60">批量导入任务、时间或编制信息</p>
-                        </div>
-                        <button @click="triggerCSV('general')"
-                                class="flex items-center gap-2 px-4 py-2 rounded-lg bg-orange-500 hover:bg-orange-600 text-white shadow-lg shadow-orange-500/20 transition group">
-                            <i class="fa-solid fa-file-csv text-lg"></i>
-                            <span class="text-xs font-bold">选择 CSV 文件...</span>
-                        </button>
-                    </div>
-                    <input id="csv-import-input" type="file" accept=".csv" class="hidden" @change="handleCSVImport">
-                </section>
 <!--                <section class="p-4 rounded-xl bg-purple-500/10 border border-purple-500/20">-->
 <!--                    <div class="flex justify-between items-center">-->
 <!--                        <div>-->

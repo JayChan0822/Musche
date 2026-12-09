@@ -34,6 +34,7 @@ html.dark .mc-calendar { --mc-bg:#1c1c1e; --mc-text:#f5f5f7; --mc-secondary:#858
 .mc-date-face.is-today { background:#ff3b30; color:white; }
 .mc-day-marks { display:flex; height:5px; margin-top:7px; min-width:5px; max-width:24px; border-radius:4px; overflow:hidden; }
 .mc-day-marks i { display:block; width:7px; height:5px; }
+.mc-split-day-marker { position:absolute; bottom:9px; right:4px; font-size:9px; color:var(--mc-secondary); }
 .mc-week-strip { position:absolute; top:44px; left:0; right:0; height:70px; z-index:9; overflow:hidden; border-bottom:1px solid var(--mc-line); opacity:var(--mc-depth); }
 .mc-week-track { position:relative; width:calc(var(--mc-week-cell) * 21); height:100%; display:grid; grid-template-columns:repeat(21,var(--mc-week-cell)); transform:translate3d(var(--mc-week-track),0,0); will-change:transform; }
 .mc-week-strip button { position:relative; display:flex; flex-direction:column; align-items:center; gap:6px; z-index:1; }
@@ -51,7 +52,7 @@ html.dark .mc-calendar { --mc-bg:#1c1c1e; --mc-text:#f5f5f7; --mc-secondary:#858
 .mc-date-subtitle { font-size:13px; line-height:17px; color:var(--mc-secondary); }
 .mc-all-day-gutter { position:absolute; bottom:7px; left:0; width:65px; text-align:right; padding-right:8px; font-size:11px; color:var(--mc-secondary); }
 .mc-all-day-events { padding:5px 2px 0; display:grid; gap:2px; }
-.mc-calendar .mc-all-day-events button { height:21px; border-radius:7px; background:color-mix(in srgb,var(--event-color) 28%,var(--mc-bg)); color:var(--event-color); font-size:12px; text-align:left; padding:0 5px; overflow:hidden; white-space:nowrap; }
+.mc-calendar .mc-all-day-events button { height:21px; border-radius:7px; background:color-mix(in srgb,var(--event-color) 28%,var(--mc-bg)); color:var(--mc-text); font-size:12px; text-align:left; padding:0 5px; overflow:hidden; white-space:nowrap; }
 .mc-timeline-scroll { flex:1; min-height:0; overflow-y:auto; overflow-x:hidden; overscroll-behavior-y:contain; scrollbar-width:none; -webkit-overflow-scrolling:touch; touch-action:pan-y; }
 .mc-time-canvas { position:relative; margin-top:10px; }
 .mc-days-viewport { height:100%; overflow:hidden; }
@@ -59,6 +60,7 @@ html.dark .mc-calendar { --mc-bg:#1c1c1e; --mc-text:#f5f5f7; --mc-secondary:#858
 .mc-day-page { position:relative; width:var(--mc-page-width); height:100%; flex:none; border-right:1px solid var(--mc-line); }
 .mc-time-grid { position:absolute; inset:0; }
 .mc-time-grid.has-ruler { left:65px; }
+.mc-calendar .drag-over { outline:2px solid #0a9cda; outline-offset:-2px; }
 .mc-ruler { position:absolute; inset:0 auto 0 0; width:65px; color:var(--mc-secondary); font-size:10px; border-right:1px solid var(--mc-line); font-variant-numeric:tabular-nums; }
 .mc-ruler span { position:absolute; right:10px; transform:translateY(-50%); }
 .mc-fixed-ruler { z-index:3; background:var(--mc-bg); }

@@ -35,6 +35,8 @@ export function createAppLazyFeatureWirings({ loaders } = {}) {
                             resizing,
                             pxPerMin,
                             weekContainer: assembly.refs.weekContainer,
+                            scheduledTasks: assembly.refs.scheduledTasks,
+                            currentSessionId: assembly.refs.currentSessionId,
                         },
                         utils: {
                             timeToMinutes: timeUtils.timeToMinutes,
@@ -61,7 +63,6 @@ export function createAppLazyFeatureWirings({ loaders } = {}) {
                         currentSessionId,
                         trackListData,
                         showTrackList,
-                        sidebarTab,
                         musicianStats,
                         projectStats,
                         instrumentStats,
@@ -73,7 +74,6 @@ export function createAppLazyFeatureWirings({ loaders } = {}) {
                             currentSessionId,
                             trackListData,
                             showTrackList,
-                            sidebarTab,
                         },
                         state: {
                             settings: assembly.state.settings,
@@ -84,7 +84,8 @@ export function createAppLazyFeatureWirings({ loaders } = {}) {
                         actions: {
                             openAlertModal: (...args) => assembly.helpers.openAlertModal(...args),
                             pushHistory: (...args) => assembly.helpers.pushHistory(...args),
-                            autoUpdateEfficiency: (...args) => assembly.features.ratio.autoUpdateEfficiency(...args),
+                            openTrackListForTask: (...args) => assembly.features.scheduleInteractions.openTrackListForTask(...args),
+                            restoreSplitTime: (...args) => assembly.helpers.restoreSplitTime(...args),
                         },
                     });
                     return resolveLoaded(onLoaded, feature);
@@ -118,22 +119,12 @@ export function createAppLazyFeatureWirings({ loaders } = {}) {
 
     function wireImportDataFeature(assembly, { onLoaded } = {}) {
         return createLazyFeatureProxy({
-            loadFeature: () => loadImportDataFeature().then(({ registerImportDataFeature, csvUtils, midiUtils }) => {
+            loadFeature: () => loadImportDataFeature().then(({ registerImportDataFeature, midiUtils }) => {
                 const refs = assembly.refs;
-                const { timeUtils, formatUtils, idUtils } = assembly.utils;
+                const { formatUtils, idUtils } = assembly.utils;
                 const { helpers } = assembly;
                 const feature = registerImportDataFeature({
                     refs: {
-                        csvSearchQuery: refs.csvSearchQuery,
-                        csvImportData: refs.csvImportData,
-                        csvImportConfig: refs.csvImportConfig,
-                        activeImportTab: refs.activeImportTab,
-                        collapsedProjects: refs.collapsedProjects,
-                        rawCsvRows: refs.rawCsvRows,
-                        csvHeadersMap: refs.csvHeadersMap,
-                        showCsvImportModal: refs.showCsvImportModal,
-                        itemPool: refs.itemPool,
-                        scheduledTasks: refs.scheduledTasks,
                         currentSessionId: refs.currentSessionId,
                         managingProject: refs.managingProject,
                         showMidiImportModal: refs.showMidiImportModal,
@@ -152,12 +143,6 @@ export function createAppLazyFeatureWirings({ loaders } = {}) {
                     },
                     utils: {
                         formatSecs: formatUtils.formatSecs,
-                        parseTime: timeUtils.parseTime,
-                        normalizeDate: csvUtils.normalizeDate,
-                        getOrchString: csvUtils.getOrchString,
-                        getNameById: (...args) => assembly.features.nameLookup.getNameById(...args),
-                        getOrCreateSettingItem: (...args) => helpers.getOrCreateSettingItem(...args),
-                        calculateEstTime: (...args) => assembly.features.ratio.calculateEstTime(...args),
                         generateUniqueId: idUtils.generateUniqueId,
                         buildTempoMap: midiUtils.buildTempoMap,
                         buildTimeSigMap: midiUtils.buildTimeSigMap,
@@ -170,8 +155,6 @@ export function createAppLazyFeatureWirings({ loaders } = {}) {
                     actions: {
                         openAlertModal: (...args) => helpers.openAlertModal(...args),
                         pushHistory: (...args) => helpers.pushHistory(...args),
-                        autoUpdateEfficiency: (...args) => assembly.features.ratio.autoUpdateEfficiency(...args),
-                        autoResizeSchedules: (...args) => helpers.autoResizeSchedules(...args),
                         sortedInstruments: refs.sortedInstruments,
                         nextTick: assembly.vue.nextTick,
                     },
@@ -273,6 +256,7 @@ export function createAppLazyFeatureWirings({ loaders } = {}) {
                         actions: {
                             pushHistory: (...args) => assembly.helpers.pushHistory(...args),
                             openConfirmModal: (...args) => assembly.helpers.openConfirmModal(...args),
+                            checkOverlap: (...args) => assembly.helpers.checkOverlap(...args),
                             openAlertModal: (...args) => assembly.helpers.openAlertModal(...args),
                         },
                     });
@@ -353,6 +337,7 @@ export function createAppLazyFeatureWirings({ loaders } = {}) {
                         itemPool,
                         scheduledTasks,
                         editingItem,
+                        currentSessionId,
                         editingSource,
                         showEditor,
                         sidebarTab,
@@ -361,10 +346,12 @@ export function createAppLazyFeatureWirings({ loaders } = {}) {
                     const { splitStateUtils } = assembly.utils;
                     const { helpers } = assembly;
                     return registerTaskEditorFeature({
+                        state: { settings: assembly.state.settings },
                         refs: {
                             itemPool,
                             scheduledTasks,
                             editingItem,
+                            currentSessionId,
                             editingSource,
                             showEditor,
                             sidebarTab,
@@ -385,13 +372,13 @@ export function createAppLazyFeatureWirings({ loaders } = {}) {
                         actions: {
                             checkCanDeleteSplit: (...args) => helpers.checkCanDeleteSplit(...args),
                             restoreSplitTime: (...args) => helpers.restoreSplitTime(...args),
-                            clearPoolRecord: (...args) => helpers.clearPoolRecord(...args),
-                            clearAggregateRecords: (...args) => helpers.clearAggregateRecords(...args),
+                            removeBooking: (...args) => helpers.removeBooking(...args),
                             cleanupEmptySchedules: (...args) => assembly.features.schedule.cleanupEmptySchedules(...args),
                             checkOverlap: (...args) => helpers.checkOverlap(...args),
                             openAlertModal: (...args) => helpers.openAlertModal(...args),
                             autoUpdateEfficiency: (...args) => assembly.features.ratio.autoUpdateEfficiency(...args),
                             pushHistory: (...args) => helpers.pushHistory(...args),
+                            refreshTrackList: () => assembly.features.history.refreshTrackList(),
                         },
                     });
                 }),
@@ -505,6 +492,7 @@ export function createAppLazyFeatureWirings({ loaders } = {}) {
                             restoreSplitTime: (...args) => helpers.restoreSplitTime(...args),
                             moveDivider: (...args) => helpers.moveDivider(...args),
                             pruneEmptySchedules: (...args) => assembly.features.schedule.pruneEmptySchedules(...args),
+                            checkOverlap: (...args) => helpers.checkOverlap(...args),
                             calculateSingleRatio: (...args) => assembly.features.ratio.calculateSingleRatio(...args),
                         },
                     });

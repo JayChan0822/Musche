@@ -38,7 +38,6 @@ function createStubBag() {
 
 function createImportDataFeatureDouble() {
     return {
-        groupedCsvData: computed(() => [{ projectName: 'Project A', rows: [] }]),
         availableInstrumentGroups: computed(() => ['Strings']),
         midiGroupData: computed(() => [{ id: 'group-1', name: 'Strings' }]),
         currentMidiDisplayList: computed(() => [{ id: 'track-1' }]),
@@ -69,7 +68,6 @@ function setupRootContexts() {
 
     const importDataState = factories.createRootImportDataState();
     const {
-        groupedCsvData,
         availableInstrumentGroups,
         midiGroupData,
         currentMidiDisplayList,
@@ -78,7 +76,7 @@ function setupRootContexts() {
     } = importDataState;
     assembly.refs.availableInstrumentGroups = availableInstrumentGroups;
     Object.assign(assembly.helpers, {
-        groupedCsvData, midiGroupData, currentMidiDisplayList, filteredImportOptions, midiGroupExpanded,
+        midiGroupData, currentMidiDisplayList, filteredImportOptions, midiGroupExpanded,
     });
 
     const midiManagerState = factories.createRootMidiManagerState();
@@ -87,13 +85,12 @@ function setupRootContexts() {
     Object.assign(assembly.helpers, { filteredMidiGroups });
 
     const { appRootOverlaysShell } = createAppRootContexts({ assembly, factories });
-    const importModals = appRootOverlaysShell.appMidiCsvImportModalsShell;
+    const importModals = appRootOverlaysShell.appMidiModalsShell;
 
     return {
         assembly,
         importDataState,
         midiManagerState,
-        appCsvImportModal: importModals.appCsvImportModal,
         appMidiImportModal: importModals.appMidiImportModal,
         appMidiManagerModal: importModals.appMidiManagerModal,
     };
@@ -101,21 +98,15 @@ function setupRootContexts() {
 
 test('import-data 懒加载完成后，真实派生状态必须穿透到根 ctx', () => {
     const {
-        assembly, importDataState, appCsvImportModal, appMidiImportModal,
+        assembly, importDataState, appMidiImportModal,
     } = setupRootContexts();
 
-    assert.deepEqual(appCsvImportModal.groupedCsvData, [], '加载前 CSV 导入表应为空态');
     assert.deepEqual(appMidiImportModal.midiGroupData, [], '加载前 MIDI 分组树应为空态');
     assert.equal(appMidiImportModal.midiGroupExpanded.has('group-1'), false, '加载前不应有展开分组');
 
     // 等价于 app.js 里 wireImportDataFeature 的 onLoaded 回填
     importDataState.importDataFeatureRef.value = createImportDataFeatureDouble();
 
-    assert.deepEqual(
-        appCsvImportModal.groupedCsvData,
-        [{ projectName: 'Project A', rows: [] }],
-        'CSV 导入弹窗必须读到懒加载后的真实分组数据',
-    );
     assert.deepEqual(
         appMidiImportModal.midiGroupData,
         [{ id: 'group-1', name: 'Strings' }],
@@ -189,7 +180,6 @@ test('转发占位在 feature 未加载时保持稳定的空态与可变集合�
     const importDataState = factories.createRootImportDataState();
     const midiManagerState = factories.createRootMidiManagerState();
 
-    assert.deepEqual(importDataState.groupedCsvData.value, []);
     assert.deepEqual(importDataState.availableInstrumentGroups.value, []);
     assert.deepEqual(midiManagerState.filteredMidiGroups.value, []);
 

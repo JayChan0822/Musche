@@ -1,6 +1,10 @@
-import { assignItemSchedule } from '../utils/stable-schedule.js';
-import { getScheduleStage, stageFromView, viewFromStage } from '../utils/workflow.js';
-import { reactive } from 'vue';
+import { assignItemSchedule, clearItemScheduleLinks, hasStableScheduleLinks, resolveItemSchedule } from '../utils/stable-schedule.js';
+import { getAssigneeId, getScheduleStage, ownerKeyForStage, stageFromView, updateInstrumentDerivedName, viewFromStage } from '../utils/workflow.js';
+import { matchesScheduleReference, scheduleMatches, scheduleStudioAssignment } from '../utils/schedule-context.js';
+import { bookingReturnPath } from '../domain/booking-operations.js';
+import { detachPreviousWorkAttempt, getPartAllocation } from '../utils/workflow-ledger.js';
+import { formatClock } from '../utils/time.js';
+import { reactive, toRaw } from 'vue';
 
 export function registerSplitTaskFeature(context) {
   const { refs, split, utils, actions, state = {} } = context;
@@ -40,10 +44,13 @@ export function registerSplitTaskFeature(context) {
     pushHistory,
     autoUpdateEfficiency,
     autoSortTrackList,
+    checkOverlap = () => false,
   } = actions;
 
   const splitState = reactive({
     task: null,
+    viewType: null,
+    partNumber: 1,
     totalSec: 0,
     splitPoint: 0,
     part1Str: '00:00',
@@ -52,10 +59,13 @@ export function registerSplitTaskFeature(context) {
 
   const cloneObject = (value) => (value ? JSON.parse(JSON.stringify(value)) : {});
   const getOtherViewType = (viewType) => (viewType === 'project' ? 'musician' : 'project');
+  const sessionOf = item => item.sessionId || 'S_DEFAULT';
+  const sessionItems = (item, pool = itemPool.value) => pool.filter(member => sessionOf(member) === sessionOf(item));
 
   const checkCanSplit = (item) => {
     const viewType = getCurrentSplitView();
-    const directChild = itemPool.value.find((task) => (
+    const siblings = sessionItems(item);
+    const directChild = siblings.find((task) => (
       isItemVisibleInView(task, viewType) &&
       getSplitViewState(task, viewType).splitFromId === item.id
     ));
@@ -65,7 +75,7 @@ export function registerSplitTaskFeature(context) {
       let safeGuard = 0;
 
       while (safeGuard < 100) {
-        const nextChild = itemPool.value.find((task) => (
+        const nextChild = siblings.find((task) => (
           isItemVisibleInView(task, viewType) &&
           getSplitViewState(task, viewType).splitFromId === lastNode.id
         ));
@@ -88,80 +98,125 @@ export function registerSplitTaskFeature(context) {
     return true;
   };
 
-  const checkCanDeleteSplit = (item) => {
-    const viewType = getCurrentSplitView();
-    const directChild = itemPool.value.find((task) => (
-      isItemVisibleInView(task, viewType) &&
-      getSplitViewState(task, viewType).splitFromId === item.id
-    ));
-
-    if (directChild) {
-      const childName = getSplitViewState(directChild, viewType).splitTag || '后续部分';
-      openAlertModal(
-        '无法删除',
-        `检测到后续任务 ${childName} 存在。\n\n为了保证时间计算正确，请务必按顺序先删除最后一个 Part，才能逐级归还时间。`,
-      );
+  const checkCanDeleteSplit = (item, { viewType = getCurrentSplitView(), wholeTask = false } = {}) => {
+    const otherView = getOtherViewType(viewType);
+    const views = wholeTask && !peekSplitViewState(item, viewType).splitFromId ? [viewType, otherView] : [viewType];
+    for (const view of views) {
+      const child = sessionItems(item).find(task => isItemVisibleInView(task, view) &&
+        peekSplitViewState(task, view).splitFromId === item.id);
+      if (child) {
+        const name = peekSplitViewState(child, view).splitTag || '后续部分';
+        openAlertModal('无法删除', `检测到后续任务 ${name}。请从最后一个 Part 开始逐段合并。`);
+        return false;
+      }
+    }
+    if (views.length > 1 && peekSplitViewState(item, otherView).splitFromId) {
+      openAlertModal('无法删除', '该任务在另一阶段属于拆分分段，请切到对应阶段合并。');
       return false;
     }
-
     return true;
   };
 
   const getFamilyTotalDuration = (targetItem) => {
     const viewType = getCurrentSplitView();
-    const rootId = getSplitViewState(targetItem, viewType).splitFromId || targetItem.id;
-    const familyMembers = itemPool.value.filter((item) => (
-      isItemVisibleInView(item, viewType) &&
-      (item.id === rootId || getSplitViewState(item, viewType).splitFromId === rootId)
-    ));
+    const items = sessionItems(targetItem);
+    const connected = getConnectedSplitItemIds(items, targetItem.id, viewType);
 
-    return familyMembers.reduce((sum, item) => (
-      sum + parseTime(getSplitViewState(item, viewType).musicDuration || '00:00')
-    ), 0);
+    return items.reduce((sum, item) => {
+      const part = peekSplitViewState(item, viewType);
+      return connected.has(item.id) && isItemVisibleInView(item, viewType) ? sum + parseTime(part.musicDuration) : sum;
+    }, 0);
   };
 
-  const getSplitFamilyMembers = (item) => {
-    const connectedIds = getConnectedSplitItemIds(itemPool.value, item.id);
-    return itemPool.value.filter((member) => connectedIds.has(member.id));
+  const getSplitFamilyMembers = (item, pool = itemPool.value) => {
+    const items = sessionItems(item, pool);
+    const connectedIds = getConnectedSplitItemIds(items, item.id);
+    return items.filter(member => connectedIds.has(member.id));
   };
 
-  const syncFamilyLegacyFields = (item, viewType) => {
-    getSplitFamilyMembers(item).forEach((member) => syncLegacySplitFields(member, viewType));
+  const syncFamilyLegacyFields = (item, viewType, workspace) => {
+    getSplitFamilyMembers(item, workspace?.pool).forEach((member) => syncLegacySplitFields(member, viewType));
   };
 
-  const syncFamilySharedIdentity = (item, fields) => {
-    const familyMembers = getSplitFamilyMembers(item);
+  const syncFamilySharedIdentity = (item, fields, workspace = { settings, pool: itemPool.value, tasks: scheduledTasks.value }) => {
+    const { settings, pool, tasks } = workspace;
+    const sessionId = sessionOf(item);
+    const familyMembers = getSplitFamilyMembers(item, pool);
+    const familyIds = new Set(familyMembers.map(member => member.id));
+    const schedules = tasks.filter(task => sessionOf(task) === sessionId && !task.isCalendarEvent);
+    const directBookings = schedules.filter(task => familyIds.has(task.templateId));
+    const stableLinks = hasStableScheduleLinks(settings);
+    const otherItems = stableLinks ? sessionItems(item, pool).filter(member => !familyIds.has(member.id)) : [];
+    const ownerChanges = new Map();
+    for (const stage of ['rec', 'edit']) {
+      const ownerKey = ownerKeyForStage(stage);
+      const owner = fields[ownerKey];
+      if (owner === undefined) continue;
+      const view = viewFromStage(stage);
+      const bookings = new Set(directBookings.filter(task => getScheduleStage(task) === stage));
+      if (stableLinks) {
+        for (const member of familyMembers) {
+          const booking = resolveItemSchedule(settings, member, view, schedules);
+          if (booking) bookings.add(booking);
+        }
+      }
+      for (const booking of bookings) {
+        if (getAssigneeId(booking, stage) === owner) continue;
+        if ((booking.templateId != null && !familyIds.has(booking.templateId)) || otherItems.some(other =>
+          matchesScheduleReference(booking, other, stage, getPartAllocation(settings, other, stage)?.scheduleId))) {
+          throw new Error('此任务与其他任务合用一个排期。请先在曲目列表将此任务安排到独立排期，再更换人员。');
+        }
+        ownerChanges.set(booking, { stage, ownerKey, owner });
+      }
+    }
+
+    const instrumentName = (id) => settings?.instruments?.find((instrument) => String(instrument.id) === String(id))?.name;
     familyMembers.forEach((member) => {
       if (fields.projectId !== undefined) member.projectId = fields.projectId;
-      if (fields.instrumentId !== undefined) member.instrumentId = fields.instrumentId;
-      if (fields.musicianId !== undefined) member.musicianId = fields.musicianId;
-      if (fields.editorId !== undefined) member.editorId = fields.editorId;
+      if (fields.instrumentId !== undefined) {
+        const previousId = member === item ? fields.previousInstrumentId ?? member.instrumentId : member.instrumentId;
+        updateInstrumentDerivedName(member, instrumentName(previousId), instrumentName(fields.instrumentId));
+        member.instrumentId = fields.instrumentId;
+      }
+      if (fields.musicianId !== undefined && member.musicianId !== fields.musicianId) {
+        detachPreviousWorkAttempt(settings, member, 'rec', fields.musicianId);
+        member.musicianId = fields.musicianId;
+      }
+      if (fields.editorId !== undefined && member.editorId !== fields.editorId) {
+        detachPreviousWorkAttempt(settings, member, 'edit', fields.editorId);
+        member.editorId = fields.editorId;
+      }
       if (fields.group !== undefined) member.group = fields.group;
     });
 
-    const familyIds = new Set(familyMembers.map((member) => member.id));
-    scheduledTasks.value.forEach((task) => {
-      if (!familyIds.has(task.templateId)) return;
+    directBookings.forEach((task) => {
       if (fields.projectId !== undefined) task.projectId = fields.projectId;
-      if (fields.instrumentId !== undefined) task.instrumentId = fields.instrumentId;
-      if (getScheduleStage(task) === 'rec' && fields.musicianId !== undefined) task.musicianId = fields.musicianId;
-      if (getScheduleStage(task) === 'edit' && fields.editorId !== undefined) task.editorId = fields.editorId;
+      if (fields.instrumentId !== undefined) {
+        updateInstrumentDerivedName(task, instrumentName(task.instrumentId), instrumentName(fields.instrumentId));
+        task.instrumentId = fields.instrumentId;
+      }
     });
+    for (const [booking, { stage, ownerKey, owner }] of ownerChanges) {
+      booking.stage = stage;
+      booking[ownerKey] = owner;
+      if (Object.hasOwn(booking, 'assigneeId')) booking.assigneeId = owner;
+    }
   };
 
-  const syncFamilyOrchestration = (item, newOrch) => {
-    getSplitFamilyMembers(item).forEach((member) => {
+  const syncFamilyOrchestration = (item, newOrch, workspace) => {
+    getSplitFamilyMembers(item, workspace?.pool).forEach((member) => {
       if (member.orchestration !== newOrch) {
         member.orchestration = newOrch;
       }
     });
   };
 
-  const syncScheduledDurationsFromFamily = (item, viewType = null) => {
-    const familyMembers = getSplitFamilyMembers(item);
+  const syncScheduledDurationsFromFamily = (item, viewType = null, workspace) => {
+    const familyMembers = getSplitFamilyMembers(item, workspace?.pool);
     const familyById = new Map(familyMembers.map((member) => [member.id, member]));
 
-    scheduledTasks.value.forEach((task) => {
+    (workspace?.tasks || scheduledTasks.value).forEach((task) => {
+      if (sessionOf(task) !== sessionOf(item)) return;
       if (viewType && getScheduleStage(task) !== stageFromView(viewType)) return;
       const template = familyById.get(task.templateId);
       if (!template) return;
@@ -186,15 +241,17 @@ export function registerSplitTaskFeature(context) {
     if (!checkCanSplit(item)) return;
 
     const viewType = getCurrentSplitView();
-    const totalMusicStr = getSplitViewState(item, viewType).musicDuration;
-    if (!totalMusicStr || totalMusicStr === '00:00') {
-      openAlertModal('无法拆分', '该曲目没有设置谱面时长。');
+    const totalSec = parseTime(peekSplitViewState(item, viewType).musicDuration);
+    if (!(totalSec >= 2)) {
+      openAlertModal('无法拆分', '谱面时长至少需要两秒。');
       return;
     }
 
     syncItemForView(item, viewType);
     splitState.task = item;
-    splitState.totalSec = parseTime(totalMusicStr);
+    splitState.viewType = viewType;
+    splitState.partNumber = getBaseSplitNumber(item, viewType);
+    splitState.totalSec = totalSec;
     splitState.splitPoint = Math.floor(splitState.totalSec / 2);
 
     updateSplitStrings();
@@ -216,7 +273,7 @@ export function registerSplitTaskFeature(context) {
   };
 
   const createSplitRemainderTask = (item, viewType, remainingStr, baseNum, sectionIndex = 0) => {
-    const newRatio = item.ratio || 20;
+    const newRatio = item.ratios?.[viewType] || item.ratio || 20;
     const newEst = calculateEstTime(remainingStr, newRatio);
     const newTask = {
       id: generateUniqueId('T'),
@@ -225,6 +282,8 @@ export function registerSplitTaskFeature(context) {
       instrumentId: item.instrumentId,
       musicianId: item.musicianId,
       editorId: item.editorId || '',
+      name: item.name,
+      instrumentNameSuffix: item.instrumentNameSuffix,
       workflowStatus: { rec: 'not-started', edit: 'not-started' },
       ratio: newRatio,
       group: item.group || '',
@@ -234,7 +293,7 @@ export function registerSplitTaskFeature(context) {
       roster: cloneObject(item.roster),
       // musicDuration/estDuration/sectionIndex/splitTag/splitFromId 由
       // 下方 syncLegacySplitFields 从视图态回填（顶层赋值会被覆盖，勿在此写）；
-      // 注意 sectionIndex 之后还可能被 addRemainderToTrackList 二次改写。
+      // 如果排到了后续日程，scheduleRemainder 会更新分节索引。
     };
 
     ensureItemRecords(newTask);
@@ -252,102 +311,93 @@ export function registerSplitTaskFeature(context) {
     return newTask;
   };
 
-  const addRemainderToTrackList = (newTask, viewType) => {
-    if (!showTrackList.value || !trackListData.value.schedules) return;
-
-    const currentIdx = trackListData.value.currentSectionIndex;
-    const currentSchedule = trackListData.value.schedules[currentIdx];
-    const nextSchedule = trackListData.value.schedules[currentIdx + 1];
-
-    if (nextSchedule) {
-      assignItemSchedule(settings, newTask, viewType, nextSchedule, currentIdx + 1);
-    } else if (currentSchedule) {
-      const startMins = timeToMinutes(currentSchedule.startTime);
-      const durMins = parseTime(currentSchedule.estDuration) / 60;
-      const endMins = startMins + durMins;
-      const hours = Math.floor(endMins / 60);
-      const minutes = Math.floor(endMins % 60);
-      const newStartStr = `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
-      const scheduleEntry = {
-        scheduleId: Date.now(),
+  const scheduleRemainder = (list, item, newTask, viewType) => {
+    const source = resolveItemSchedule(settings, item, viewType, list.schedules);
+    if (!source) return;
+    const index = list.schedules.indexOf(source) + 1;
+    let target = list.schedules[index];
+    if (!target) {
+      const stage = stageFromView(viewType);
+      const start = timeToMinutes(source.startTime) + Math.ceil(parseTime(source.estDuration) / 60);
+      const startTime = formatClock(Math.floor(start / 60), start % 60);
+      const booking = {
+        scheduleId: generateUniqueId('S'),
+        splitFromScheduleId: source.scheduleId,
         templateId: newTask.id,
-        sessionId: currentSessionId.value,
-        stage: stageFromView(viewType),
-        musicianId: stageFromView(viewType) === 'rec' ? newTask.musicianId : '',
-        editorId: stageFromView(viewType) === 'edit' ? newTask.editorId : '',
-        projectId: currentSchedule.projectId ? newTask.projectId : '',
-        instrumentId: currentSchedule.instrumentId ? newTask.instrumentId : '',
-        date: currentSchedule.date,
-        startTime: newStartStr,
+        sessionId: sessionOf(source),
+        stage,
+        musicianId: source.musicianId || '',
+        editorId: source.editorId || '',
+        projectId: source.projectId || '',
+        instrumentId: source.instrumentId || '',
+        date: source.date,
+        startTime,
         estDuration: newTask.estDuration,
-        trackCount: 0,
+        trackCount: 1,
         ratio: newTask.ratio,
         musicDuration: newTask.musicDuration,
+        ...scheduleStudioAssignment(source, stage),
       };
-
-      scheduledTasks.value.push(scheduleEntry);
-      assignItemSchedule(settings, newTask, viewType, scheduleEntry, currentIdx + 1);
-      trackListData.value.schedules.push(scheduleEntry);
-      trackListData.value.totalSections++;
-    } else {
-      setItemSplitState(newTask, viewType, { sectionIndex: 0 });
+      const limit = Math.min(settings?.endHour ?? 24, 24) * 60;
+      if (!source.startTime || !source.date || !Number.isFinite(start) ||
+          start + parseTime(booking.estDuration) / 60 > limit ||
+          checkOverlap(booking.date, startTime, booking.estDuration, null, viewType, booking)) {
+        return;
+      }
+      scheduledTasks.value.push(booking);
+      target = scheduledTasks.value.at(-1);
+      list.schedules.push(target);
+      list.totalSections = list.schedules.length;
     }
-
-    syncLegacySplitFields(newTask, viewType);
-    trackListData.value.items.push(newTask);
-    autoSortTrackList();
+    if (!scheduleMatches(target, source)) return;
+    const sourceAllocation = getPartAllocation(settings || {}, item, stageFromView(viewType));
+    assignItemSchedule(settings, newTask, viewType, target, index, bookingReturnPath(source, target, sourceAllocation));
   };
 
-  const finishSplit = (item) => {
+  const applySplit = (item, viewType, totalSec, splitPoint) => {
+    const live = item && sessionItems(item).find(member => member.id === item.id);
+    const part = live && peekSplitViewState(live, viewType);
+    if (toRaw(live) !== toRaw(item) || !part?.active || sessionOf(item) !== (currentSessionId.value || 'S_DEFAULT') ||
+        getCurrentSplitView() !== viewType || parseTime(part.musicDuration) !== totalSec) {
+      openAlertModal('任务已变化', '请重新打开拆分窗口后再试。');
+      return false;
+    }
+    if (!checkCanSplit(item)) return false;
+
+    const first = formatSecs(splitPoint);
+    const remaining = formatSecs(totalSec - splitPoint);
+    const baseNum = getBaseSplitNumber(item, viewType);
+    setItemSplitState(item, viewType, {
+      active: true,
+      musicDuration: first,
+      estDuration: calculateEstTime(first, item.ratios?.[viewType] || item.ratio || 20),
+      splitTag: `Part ${baseNum}`,
+    });
+    syncLegacySplitFields(item, viewType);
+    const newTask = createSplitRemainderTask(item, viewType, remaining, baseNum, -1);
+    itemPool.value.push(newTask);
+    const list = showTrackList.value && trackListData.value;
+    if (list?.items?.some(row => toRaw(row) === toRaw(live))) {
+      if (list.schedules) scheduleRemainder(list, item, newTask, viewType);
+      list.items.push(itemPool.value.at(-1));
+      autoSortTrackList();
+    }
     pushHistory();
-    if (item.musicianId) autoUpdateEfficiency(item.musicianId, 'musician');
+    const owner = getAssigneeId(item, stageFromView(viewType));
+    if (owner) autoUpdateEfficiency(owner, viewType);
+    return true;
   };
 
   const confirmSplitSlider = () => {
-    const viewType = getCurrentSplitView();
-    const item = splitState.task;
-    const doneStr = splitState.part1Str;
-    const remainingStr = splitState.part2Str;
-
-    if (splitState.splitPoint <= 0 || splitState.splitPoint >= splitState.totalSec) {
+    const { task, viewType, totalSec, splitPoint } = splitState;
+    if (!task || !showSplitModal.value) return;
+    if (!Number.isInteger(splitPoint) || splitPoint <= 0 || splitPoint >= totalSec) {
       openAlertModal('无效拆分', '请拖动滑块选择一个中间的时间点。');
       return;
     }
 
-    const baseNum = getBaseSplitNumber(item, viewType);
-
-    setItemSplitState(item, viewType, {
-      active: true,
-      musicDuration: doneStr,
-      estDuration: calculateEstTime(doneStr, item.ratio || 20),
-      splitTag: `Part ${baseNum}`,
-    });
-    syncLegacySplitFields(item, viewType);
-
-    const nextSectionIndex = showTrackList.value && trackListData.value.schedules
-      ? (() => {
-        const currentIdx = trackListData.value.currentSectionIndex;
-        const currentSchedule = trackListData.value.schedules[currentIdx];
-        const nextSchedule = trackListData.value.schedules[currentIdx + 1];
-
-        if (nextSchedule) return currentIdx + 1;
-        if (currentSchedule) return currentIdx + 1;
-        return 0;
-      })()
-      : 0;
-
-    const newTask = createSplitRemainderTask(
-      item,
-      viewType,
-      remainingStr,
-      baseNum,
-      nextSectionIndex,
-    );
-    itemPool.value.push(newTask);
-
-    addRemainderToTrackList(newTask, viewType);
-    finishSplit(item);
-
+    applySplit(task, viewType, totalSec, splitPoint);
+    splitState.task = null;
     showSplitModal.value = false;
   };
 
@@ -379,38 +429,22 @@ export function registerSplitTaskFeature(context) {
           return;
         }
 
-        const doneSec = totalSec - remainSec;
-        const doneStr = formatSecs(doneSec);
-        const baseNum = getBaseSplitNumber(item, viewType);
-
-        setItemSplitState(item, viewType, {
-          active: true,
-          musicDuration: doneStr,
-          estDuration: calculateEstTime(doneStr, item.ratio || 20),
-          splitTag: `Part ${baseNum}`,
-        });
-        syncLegacySplitFields(item, viewType);
-
-        const newTask = createSplitRemainderTask(item, viewType, remainingStr, baseNum, 0);
-        itemPool.value.push(newTask);
-
-        addRemainderToTrackList(newTask, viewType);
-        finishSplit(item);
+        applySplit(item, viewType, totalSec, totalSec - remainSec);
       },
       `总长 ${totalMusicStr}。`,
     );
   };
 
-  const restoreSplitTime = (taskInput) => {
-    const viewType = getCurrentSplitView();
-    const taskToDelete = itemPool.value.find((item) => item.id === taskInput.id);
+  const restoreSplitTime = (taskInput, { viewType = getCurrentSplitView(), notify = true } = {}) => {
+    const items = sessionItems(taskInput);
+    const taskToDelete = items.find((item) => item.id === taskInput.id);
 
     if (!taskToDelete || !getSplitViewState(taskToDelete, viewType).splitFromId) return false;
 
-    const parent = itemPool.value.find(
+    const parent = items.find(
       (item) => item.id === getSplitViewState(taskToDelete, viewType).splitFromId,
     );
-    if (!parent) return false;
+    if (!parent || !peekSplitViewState(parent, viewType).active) return false;
 
     const parentState = getSplitViewState(parent, viewType);
     const childState = getSplitViewState(taskToDelete, viewType);
@@ -421,11 +455,11 @@ export function registerSplitTaskFeature(context) {
       const newTotal = formatSecs(parentSec + childSec);
       setItemSplitState(parent, viewType, {
         musicDuration: newTotal,
-        estDuration: calculateEstTime(newTotal, parent.ratio || 20),
+        estDuration: calculateEstTime(newTotal, parent.ratios?.[viewType] || parent.ratio || 20),
       });
       syncLegacySplitFields(parent, viewType);
 
-      const orphans = itemPool.value.filter((item) => (
+      const orphans = items.filter((item) => (
         isItemVisibleInView(item, viewType) &&
         getSplitViewState(item, viewType).splitFromId === taskToDelete.id
       ));
@@ -438,13 +472,13 @@ export function registerSplitTaskFeature(context) {
 
       const isParentAlsoChild = !!getSplitViewState(parent, viewType).splitFromId;
 
-      if (isParentAlsoChild) {
+      if (isParentAlsoChild && notify) {
         openAlertModal(
           '时间已归还',
           `当前任务已逐级合并回上一层 (${getSplitViewState(parent, viewType).splitTag})。`,
         );
-      } else {
-        const hasChildren = itemPool.value.some((item) =>
+      } else if (!isParentAlsoChild) {
+        const hasChildren = items.some((item) =>
           item.id !== taskToDelete.id &&
           isItemVisibleInView(item, viewType) &&
           getSplitViewState(item, viewType).splitFromId === parent.id,
@@ -453,11 +487,11 @@ export function registerSplitTaskFeature(context) {
         if (!hasChildren) {
           setItemSplitState(parent, viewType, { splitTag: '' });
           syncLegacySplitFields(parent, viewType);
-          openAlertModal(
+          if (notify) openAlertModal(
             '合并完成',
             `拆分任务已全部合并回原任务。\n现有时长: ${newTotal}`,
           );
-        } else {
+        } else if (notify) {
           openAlertModal(
             '时间已归还',
             '时间已合并回 Part 1。\n(标签保留，因为仍有后续部分存在)',
@@ -466,6 +500,7 @@ export function registerSplitTaskFeature(context) {
       }
 
       deactivateItemInView(taskToDelete, viewType);
+      clearItemScheduleLinks(settings, taskToDelete, [stageFromView(viewType)]);
       if (hasVisibleSplitStateInAnyView(taskToDelete)) {
         syncLegacySplitFields(taskToDelete, getOtherViewType(viewType));
         return false;

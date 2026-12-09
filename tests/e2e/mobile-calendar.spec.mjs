@@ -23,6 +23,199 @@ async function changeMode(page, name) {
     await expect(page.getByRole('menu')).toBeHidden();
 }
 
+for (const target of ['月历日期', '单日时间轴']) {
+    test(`长按任务池卡片后可放置到${target}`, async ({ page, browserName }) => {
+        await page.clock.setFixedTime(new Date(2026, 10, 24, 12));
+        await page.addInitScript(() => {
+            localStorage.setItem('v9_data', JSON.stringify({
+                settings: { musicians: [{ id: 'A', name: 'Ada' }] },
+                pool: [{ id: 'track', name: 'Track', musicianId: 'A', musicDuration: '01:00' }],
+                tasks: [],
+            }));
+        });
+        await boot(page);
+        const day = '2026-11-24';
+        if (target === '单日时间轴') {
+            await openToday(page);
+            await changeMode(page, '单日');
+        }
+        const calendar = page.locator('.mc-calendar');
+        const slot = calendar.locator(target === '月历日期'
+            ? `[data-month-date="${day}"]` : `[data-active-date="${day}"] [data-time-grid]`);
+        if (target === '月历日期') await slot.scrollIntoViewIfNeeded();
+        await page.locator('.mobile-tab-bar').getByRole('button', { name: '任务池' }).click();
+        const card = page.locator('#sidebar [data-stat-id="A"]');
+        await expect(card).toBeVisible();
+        const client = browserName === 'chromium' ? await page.context().newCDPSession(page) : null;
+        const touch = (type, x, y) => {
+            const ended = type === 'touchEnd' || type === 'touchCancel';
+            if (client) return client.send('Input.dispatchTouchEvent', { type, touchPoints: ended ? [] : [{ x, y, id: 1 }] });
+            // Desktop WebKit does not expose the Touch constructor. Dispatch the same coordinates to the retained source.
+            return card.evaluate((element, { type, x, y, ended }) => {
+                const point = { identifier: 1, target: element, clientX: x, clientY: y };
+                const event = new Event(type.toLowerCase(), { bubbles: true, cancelable: true });
+                Object.defineProperties(event, {
+                    changedTouches: { value: [point] }, touches: { value: ended ? [] : [point] },
+                });
+                element.dispatchEvent(event);
+            }, { type, x, y, ended });
+        };
+        const holdCard = async () => {
+            const box = await card.boundingBox();
+            await touch('touchStart', box.x + box.width / 2, box.y + box.height / 2);
+            await expect(calendar).toBeVisible();
+            await expect(page.locator('#sidebar')).toHaveCSS('pointer-events', 'none');
+        };
+        const moveToSlot = async () => {
+            const point = await slot.evaluate((element, monthly) => {
+                const rect = element.getBoundingClientRect();
+                return { x: rect.left + rect.width * .65, y: rect.top + rect.height * (monthly ? .5 : 10 / 24) };
+            }, target === '月历日期');
+            await touch('touchMove', point.x, point.y);
+            await expect(slot).toHaveClass(/drag-over/);
+            return point;
+        };
+        try {
+            await holdCard();
+            let point = await moveToSlot();
+            if (target === '月历日期') {
+                await touch('touchCancel', point.x, point.y);
+                await expect(slot).not.toHaveClass(/drag-over/);
+                await expect(slot).toHaveAccessibleName(/0项日程/);
+                await page.locator('.mobile-tab-bar').getByRole('button', { name: '任务池' }).click();
+                await holdCard();
+                point = await moveToSlot();
+            }
+            await touch('touchEnd', point.x, point.y);
+            await expect(slot).not.toHaveClass(/drag-over/);
+            if (target === '月历日期') await expect(slot).toHaveAccessibleName(/1项日程/);
+            else await expect(slot.getByRole('button', { name: /^Ada 10:00/ })).toBeVisible();
+            const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('v11_data')));
+            expect(saved.tasks).toHaveLength(1);
+            expect(saved.tasks[0]).toMatchObject({ date: day, musicianId: 'A', stage: 'rec' });
+            expect(saved.settings.workflow.allocations).toEqual(expect.arrayContaining([
+                expect.objectContaining({ scheduleId: saved.tasks[0].scheduleId, stage: 'rec' }),
+            ]));
+        } finally {
+            await client?.detach();
+        }
+    });
+}
+
+test('手机任务池双击编辑并通过编辑按钮删除指定任务', async ({ page }) => {
+    await page.addInitScript(() => {
+        // Some touch browsers deliver both taps but omit the native dblclick event.
+        document.addEventListener('dblclick', event => event.stopPropagation(), true);
+        if (localStorage.getItem('v11_data')) return;
+        localStorage.setItem('v9_data', JSON.stringify({
+            settings: { musicians: [{ id: 'A', name: 'Ada' }] },
+            pool: ['Opening Cue', 'Closing Cue'].map((name, id) => ({
+                id: `track-${id}`, name, musicianId: 'A', musicDuration: '01:00',
+            })),
+            tasks: [],
+        }));
+    });
+    await boot(page);
+    await page.locator('.mobile-tab-bar').getByRole('button', { name: '任务池' }).tap();
+    const group = page.locator('#sidebar [data-stat-id="A"]');
+    await group.getByText('Ada', { exact: true }).tap();
+    const opening = group.getByText('Opening Cue', { exact: true });
+    const closing = group.getByText('Closing Cue', { exact: true });
+    const editor = page.locator('.modal-window').filter({ has: page.getByRole('heading', { name: 'Edit Event' }) });
+
+    await closing.tap();
+    await opening.tap();
+    await expect(editor).toBeHidden();
+    const title = await opening.boundingBox();
+    await page.touchscreen.tap(title.x + title.width / 2, title.y + title.height / 2);
+    await expect(editor).toBeVisible();
+    const status = editor.getByLabel('EDIT 剪辑状态');
+    await status.selectOption('in-progress');
+    await editor.getByRole('button', { name: 'Save', exact: true }).tap();
+    await expect(editor).toBeHidden();
+
+    const savedPool = () => page.evaluate(() => JSON.parse(localStorage.getItem('v11_data')).pool);
+    await expect.poll(async () => (await savedPool()).find(item => item.id === 'track-0').workflowStatus.edit)
+        .toBe('in-progress');
+
+    const row = group.locator('[data-pool-item-id="track-0"]');
+    await row.getByRole('button', { name: '编辑任务' }).tap();
+    await expect(status).toHaveValue('in-progress');
+    await editor.getByRole('button', { name: 'Delete', exact: true }).tap();
+    await expect(row).toHaveCount(0);
+    await expect(closing).toBeVisible();
+    await expect.poll(async () => (await savedPool()).map(item => item.id)).toEqual(['track-1']);
+});
+
+test('手机从任务池跳转时滚动到对应排期', async ({ page }) => {
+    await page.clock.setFixedTime(new Date(2026, 10, 24, 12));
+    await page.addInitScript(() => {
+        const rows = [
+            { id: 'A', name: 'Ada', date: '2026-11-24', startTime: '06:00' },
+            { id: 'B', name: 'Bo', date: '2026-11-25', startTime: '20:00' },
+        ];
+        localStorage.setItem('v9_data', JSON.stringify({
+            settings: { musicians: rows.map(({ id, name }) => ({ id, name })) },
+            pool: rows.map(({ id, name }) => ({ id, musicianId: id, name: `${name} Track`, musicDuration: '01:00' })),
+            tasks: [
+                ...rows.map(({ id, date, startTime }) => ({ scheduleId: `booking-${id}`, templateId: id,
+                    musicianId: id, stage: 'rec', date, startTime, estDuration: '01:00:00' })),
+                { scheduleId: 'morning-before-bo', date: '2026-11-25', startTime: '09:00', estDuration: '00:30:00',
+                    isCalendarEvent: true, calendarTitle: '更早的日程' },
+            ],
+        }));
+    });
+    await boot(page);
+    const poolTab = page.locator('.mobile-tab-bar').getByRole('button', { name: '任务池' });
+    const calendar = page.locator('.mc-calendar');
+    const timeline = calendar.locator('.mc-timeline-scroll');
+    const scrollTop = () => timeline.evaluate(element => element.scrollTop);
+
+    await poolTab.tap();
+    const ada = page.locator('#sidebar [data-stat-id="A"]');
+    await ada.getByText('Ada', { exact: true }).tap();
+    await ada.getByText('Ada Track', { exact: true }).tap();
+    await expect(calendar).toHaveAttribute('data-depth', '1.0000');
+    await expect(calendar.locator('[data-active-date="2026-11-24"]').getByRole('button', { name: /^Ada 06:00/ })).toBeInViewport();
+    const morning = await scrollTop();
+
+    await poolTab.tap();
+    await page.locator('#sidebar [data-stat-id="B"]').getByTitle('点击跳转到日程').tap();
+    await expect(calendar.locator('[data-active-date="2026-11-25"]').getByRole('button', { name: /^Bo 20:00/ })).toBeInViewport();
+    expect(await scrollTop()).toBeGreaterThan(morning);
+
+    await poolTab.tap();
+    await ada.getByText('Ada Track', { exact: true }).tap();
+    await expect(calendar.locator('[data-active-date="2026-11-24"]').getByRole('button', { name: /^Ada 06:00/ })).toBeInViewport();
+    expect(await scrollTop()).toBe(morning);
+});
+
+test('同一时段的两个录音排期在手机时间轴可分别选中', async ({ page }) => {
+    await page.clock.setFixedTime(new Date(2026, 10, 24, 12));
+    await page.addInitScript(() => {
+        localStorage.setItem('v9_data', JSON.stringify({
+            settings: { musicians: [{ id: 'A', name: 'Ada' }, { id: 'B', name: 'Bo' }] },
+            pool: [],
+            tasks: ['A', 'B'].map((musicianId, i) => ({
+                scheduleId: musicianId, date: '2026-11-24', stage: 'rec', musicianId,
+                startTime: '10:00', estDuration: '01:00:00', recordingInfo: { studio: ['Blue Studio', 'Green Studio'][i] },
+            })),
+        }));
+    });
+    await boot(page);
+    const date = await openToday(page);
+    const day = page.locator(`[data-active-date="${date}"]`);
+    const first = day.getByRole('button', { name: /^Ada / });
+    const second = day.getByRole('button', { name: /^Bo / });
+    const left = await first.boundingBox();
+    const right = await second.boundingBox();
+    expect(left.x + left.width).toBeLessThan(right.x);
+    await first.tap();
+    await expect(first).toHaveClass(/is-selected/);
+    await second.tap();
+    await expect(second).toHaveClass(/is-selected/);
+});
+
 test('保留原应用导航：日历表两列多日、单日、列表与返回', async ({ page }) => {
     const errors=[]; page.on('pageerror',e=>errors.push(e.message));
     await boot(page);

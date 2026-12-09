@@ -34,6 +34,32 @@ test('all history and current session produce independently weighted results', (
   assert.equal(analyze(pool, { sessionId: 'S2' }).summary.averageRatio, 60);
 });
 
+test('removed sessions do not bring back pending pool items or archived work history', async () => {
+  const { ensureWorkflowLedger, appendWorkLog } = await import('../app/scripts/utils/workflow-ledger.js');
+  const config = structuredClone(settings);
+  const live = item('CURRENT', { workflowStatus: { rec: 'not-started' } });
+  const retainedHistory = item('HISTORY', { workflowStatus: { rec: 'completed' } });
+  const strayPoolItem = item('OLD-POOL', { sessionId: 'S2', workflowStatus: { rec: 'not-started' } });
+  const staleHistory = item('OLD-HISTORY', { sessionId: 'S2', workflowStatus: { rec: 'not-started' } });
+  const pool = [live, strayPoolItem];
+  ensureWorkflowLedger(config, [...pool, retainedHistory, staleHistory]);
+  appendWorkLog(config, retainedHistory, 'rec', { actualDuration: '00:10:00' });
+  appendWorkLog(config, staleHistory, 'rec', { actualDuration: '00:20:00' });
+  ensureWorkflowLedger(config, pool);
+
+  assert.equal(analyze(pool, { settings: config }).summary.pendingCount, 3);
+  config.sessions = config.sessions.filter(session => session.id !== 'S2');
+  const before = structuredClone(config);
+  const result = analyze(pool, { settings: config });
+  assert.deepEqual(result.rows.map(row => row.id).sort(), ['CURRENT', 'HISTORY']);
+  assert.equal(result.summary.pendingCount, 1, 'a current unbooked task is still pending');
+  assert.equal(result.summary.actualSeconds, 600, 'retained session history still counts');
+  assert.equal(analyze(pool, { settings: config, sessionId: 'S2' }).summary.trackCount, 0);
+  assert.deepEqual(config, before, 'statistics must not delete or rewrite source records');
+  assert.equal(analyze(pool, { settings: { ...config, sessions: undefined } }).summary.pendingCount, 3,
+    'legacy data without a session list still reports its history');
+});
+
 test('split families count once but sum musician-view segment durations, ignoring edit-only segments and schedule copies', () => {
   const pool = [item('ROOT', { musicDuration: '20:00', splitViews: {
     musician: { active: true, musicDuration: '01:00' }, project: { active: true, musicDuration: '20:00' },

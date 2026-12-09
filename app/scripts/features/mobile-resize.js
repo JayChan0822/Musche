@@ -1,4 +1,5 @@
-import { getScheduleStage, viewFromStage } from '../utils/workflow.js';
+import { calculateScheduleResize, commitScheduleResize } from '../utils/schedule-resize.js';
+import { bookingConflictMessage } from '../domain/booking-conflicts.js';
 export function registerMobileResizeFeature(context) {
   const { refs, utils, actions = {} } = context;
   const {
@@ -6,14 +7,14 @@ export function registerMobileResizeFeature(context) {
     isResizingMobile,
     mobileResizeState,
     pxPerMin,
+    scheduledTasks,
+    currentSessionId,
   } = refs;
-  const { timeToMinutes, formatSecs, parseTime } = utils;
   const {
     addWindowListener = (...args) => window.addEventListener(...args),
     removeWindowListener = (...args) => window.removeEventListener(...args),
     requestAnimationFrameFn = requestAnimationFrame,
     cancelAnimationFrameFn = cancelAnimationFrame,
-    setTimeoutFn = setTimeout,
     getDocumentBody = () => document.body,
     checkOverlap = () => false,
     openAlertModal = () => {},
@@ -37,6 +38,9 @@ export function registerMobileResizeFeature(context) {
     mobileResizeState.startY = touch.clientY;
     mobileResizeState.startHeight = rect.height;
     mobileResizeState.originalDuration = task.estDuration;
+    mobileResizeState.originalStartTime = task.startTime;
+    mobileResizeState.originalDate = task.date;
+    mobileResizeState.draftDuration = task.estDuration;
 
     addWindowListener('touchmove', handleMobileResizeMove, { passive: false });
     addWindowListener('touchend', handleMobileResizeEnd, true);
@@ -50,25 +54,13 @@ export function registerMobileResizeFeature(context) {
 
     const touch = event.touches[0];
     const deltaY = touch.clientY - mobileResizeState.startY;
-    const rawDurationMins = parseTime(mobileResizeState.originalDuration) / 60 + deltaY / pxPerMin.value;
-    const startMins = timeToMinutes(mobileResizeState.task.startTime);
-    const rawEndMins = startMins + rawDurationMins;
-    const snappedEndMins = Math.round(rawEndMins / 15) * 15;
-
-    let newDurationMins = snappedEndMins - startMins;
-    if (newDurationMins < 5) newDurationMins = 5;
-
-    const newDurationStr = formatSecs(newDurationMins * 60);
-
-    if (mobileResizeState.task.estDuration !== newDurationStr) {
-      mobileResizeState.task.estDuration = newDurationStr;
-    }
+    mobileResizeState.draftDuration = calculateScheduleResize(mobileResizeState, deltaY, pxPerMin.value, 15, utils);
   };
 
   const handleMobileResizeEnd = (event) => {
-    void event;
     const wasResizing = isResizingMobile.value;
     isResizingMobile.value = false;
+    const taskEl = mobileResizeState.taskEl;
 
     removeWindowListener('touchmove', handleMobileResizeMove);
     removeWindowListener('touchend', handleMobileResizeEnd, true);
@@ -82,34 +74,19 @@ export function registerMobileResizeFeature(context) {
       body.offsetHeight;
       body.style.display = '';
 
-      const taskEl = mobileResizeState.taskEl;
       if (taskEl) {
         taskEl.style.opacity = '';
         taskEl.style.transition = '';
       }
     });
 
-    if (wasResizing) {
-      setTimeoutFn(() => {
-        const task = mobileResizeState.task;
-        if (!task) return;
-
-        const newDurationStr = task.estDuration;
-        const type = viewFromStage(getScheduleStage(task));
-
-        if (checkOverlap(task.date, task.startTime, newDurationStr, task.scheduleId, type, task)) {
-          task.estDuration = mobileResizeState.originalDuration;
-          openAlertModal('冲突', '调整后的时间与现有任务冲突');
-        } else {
-          const musicSeconds = parseTime(task.musicDuration);
-          const recordSeconds = parseTime(task.estDuration);
-          if (musicSeconds > 0) task.ratio = (recordSeconds / musicSeconds).toFixed(1);
-          pushHistory();
-        }
-
-        mobileResizeState.task = null;
-      }, 0);
-    }
+    const result = wasResizing && event?.type !== 'touchcancel'
+      ? commitScheduleResize(mobileResizeState, { scheduledTasks, currentSessionId, checkOverlap, parseTime: utils.parseTime })
+      : 'unchanged';
+    mobileResizeState.task = null;
+    mobileResizeState.taskEl = null;
+    if (result === 'overlap') openAlertModal('冲突', bookingConflictMessage);
+    if (result === 'saved') pushHistory();
   };
 
   return {

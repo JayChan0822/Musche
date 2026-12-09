@@ -1,4 +1,6 @@
 import { getScheduleStage, viewFromStage } from '../utils/workflow.js';
+import { findScheduledBlock } from '../utils/schedule-context.js';
+import { bookingConflictMessage } from '../domain/booking-conflicts.js';
 
 const pad = value => String(value).padStart(2, '0');
 const minutes = (value, allowMidnight = false) => {
@@ -21,11 +23,15 @@ export function registerMobileCalendarEvents({ refs, actions = {} }) {
   const { scheduledTasks, currentSessionId } = refs;
   const { checkOverlap = () => false, pushHistory = () => {}, createId = () => `calendar-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`}` } = actions;
   const session = () => currentSessionId.value || 'S_DEFAULT';
-  const resolve = original => scheduledTasks.value.find(task => task.scheduleId === original?.scheduleId && (task.sessionId || 'S_DEFAULT') === session());
+  const resolve = original => findScheduledBlock(scheduledTasks.value, original?.scheduleId, session());
+  const eventChanged = (original, current) =>
+    ['date', 'startTime', 'estDuration', 'calendarTitle', 'allDay', 'notes'].some(key => original[key] !== current[key]);
+  const staleEvent = () => failure('此日程已在其他位置更新，请关闭后重新打开再编辑。');
 
   function commitCalendarEvent(original, draft = {}) {
     const existing = original == null ? null : resolve(original);
     if (original != null && (!existing || (original.sessionId || 'S_DEFAULT') !== session())) return failure('日程不属于当前项目，或已被删除');
+    if (existing && eventChanged(original, existing)) return staleEvent();
     if (!validDate(draft.date)) return failure('请选择有效日期');
     const free = !existing || existing.isCalendarEvent === true;
     const title = typeof draft.title === 'string' ? draft.title.trim() : '';
@@ -45,11 +51,11 @@ export function registerMobileCalendarEvents({ refs, actions = {} }) {
     if (free) Object.assign(next, { calendarTitle: title, allDay, notes: typeof draft.notes === 'string' ? draft.notes : '' });
     const musicSeconds = seconds(next.musicDuration);
     if (musicSeconds > 0) next.ratio = (duration * 60 / musicSeconds).toFixed(1);
-    if (checkOverlap(next.date, next.startTime, next.estDuration, existing?.scheduleId, viewFromStage(getScheduleStage(next)), next)) return failure('此时间与现有日程冲突');
+    if (checkOverlap(next.date, next.startTime, next.estDuration, existing?.scheduleId, viewFromStage(getScheduleStage(next)), next)) return failure(bookingConflictMessage);
     if (existing && Object.keys(next).every(key => next[key] === existing[key])) return { ok: true, task: existing, error: null };
-    pushHistory();
     if (existing) Object.assign(existing, next);
     else scheduledTasks.value.push(next);
+    pushHistory();
     return { ok: true, task: existing || scheduledTasks.value[scheduledTasks.value.length - 1], error: null };
   }
 
@@ -57,8 +63,9 @@ export function registerMobileCalendarEvents({ refs, actions = {} }) {
     const task = resolve(original);
     if (!task || (original.sessionId || 'S_DEFAULT') !== session()) return failure('日程不属于当前项目，或已被删除');
     if (task.isCalendarEvent !== true) return failure('请在任务详情中管理工作任务，避免删除关联工作记录');
-    pushHistory();
+    if (eventChanged(original, task)) return staleEvent();
     scheduledTasks.value.splice(scheduledTasks.value.indexOf(task), 1);
+    pushHistory();
     return { ok: true, task, error: null };
   }
   return { commitCalendarEvent, deleteCalendarEvent };

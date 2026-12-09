@@ -13,7 +13,7 @@ function harness({ overlap = false } = {}) {
     removeEventListener(type) { listeners.delete(type); },
   };
   const task = { scheduleId: 'B1', musicianId: 'M1', date: '2026-09-27', startTime: '10:00', estDuration: '01:00:00' };
-  const refs = { scheduledTasks: ref([task]), pxPerMin: ref(2), isMobile: ref(false) };
+  const refs = { scheduledTasks: ref([task]), pxPerMin: ref(2), isMobile: ref(false), currentSessionId: ref('S_DEFAULT') };
   const settings = reactive({ startHour: 9, endHour: 18 });
   const historyRefs = { ...refs, itemPool: ref([]), history: ref([]), historyIndex: ref(-1), showTrackList: ref(false), trackListData: ref(null) };
   const history = registerHistoryFeature({ refs: historyRefs, state: { settings }, actions: {} });
@@ -84,6 +84,20 @@ test('Command mouse drag previews and commits minute precision without native dr
   assert.equal(h.refs.scheduledTasks.value[0].startTime, '10:00');
   h.history.redo();
   assert.equal(h.refs.scheduledTasks.value[0].startTime, '10:13');
+});
+
+test('the desktop week drag changes only the block in the active session when IDs match', () => {
+  const h = harness();
+  const active = h.refs.scheduledTasks.value[0];
+  const foreign = { ...active, sessionId: 'OTHER', startTime: '12:00' };
+  h.start();
+  h.refs.scheduledTasks.value.unshift(foreign);
+  h.move();
+  h.end();
+  assert.deepEqual(h.refs.scheduledTasks.value[0], foreign);
+  assert.equal(h.refs.scheduledTasks.value[1].sessionId, undefined);
+  assert.equal(h.refs.scheduledTasks.value[1].date, '2026-09-28');
+  assert.equal(h.refs.scheduledTasks.value[1].startTime, '10:13');
 });
 
 test('precise move rejects overlap and keeps original date and duration', () => {

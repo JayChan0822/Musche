@@ -6,7 +6,6 @@ const files = [
   'app/scripts/features/auth.js',
   'app/scripts/features/mobile-ui.js',
   'app/scripts/features/import-midi.js',
-  'app/scripts/features/import-csv.js',
   'app/scripts/features/export-csv.js',
 ];
 

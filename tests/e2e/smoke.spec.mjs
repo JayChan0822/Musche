@@ -12,16 +12,12 @@ async function bootApp(page) {
 }
 
 // 快速添加弹窗里选一个下拉项：点行 → 搜索 → 点选项
-async function pickQuickAddOption(page, rowLabel, searchPlaceholder, optionName) {
-    const modal = page.locator('.modal-overlay');
-    await modal.getByText(rowLabel).locator('..').click();
-    await page.locator(`input[placeholder="${searchPlaceholder}"]`).fill(optionName);
-    await page.locator('.modal-overlay')
-        .getByText(optionName, { exact: true })
-        .filter({ visible: true })
-        .first()
-        .click();
-    await expect(modal.getByText(optionName).filter({ visible: true }).first()).toBeVisible();
+async function pickQuickAddOption(modal, rowLabel, searchPlaceholder, optionName) {
+    await modal.getByText(rowLabel, { exact: true }).click();
+    const menu = modal.locator('.custom-dropdown-menu');
+    await menu.getByPlaceholder(searchPlaceholder).fill(optionName);
+    await menu.getByText(optionName, { exact: true }).click();
+    await expect(modal.getByText(optionName, { exact: true })).toBeVisible();
 }
 
 test('应用启动并加载演示数据', async ({ page }) => {
@@ -30,31 +26,50 @@ test('应用启动并加载演示数据', async ({ page }) => {
     await expect(page.getByRole('button', { name: '默认录音日程' })).toBeVisible();
     // 任务池：演示任务卡片
     await expect(page.getByText('Musician A').first()).toBeVisible();
-    await expect(page.getByText('1 Items')).toBeVisible();
+    await expect(page.getByTitle('当前日程任务数 / Active Tasks')).toContainText('1');
     // 月视图：已排程的演示任务
     await expect(page.getByText(/10:00.*Musician A/).first()).toBeVisible();
 });
 
-test('快速添加任务并在刷新后保留', async ({ page }) => {
+test('快速添加按日程、项目、乐器和演奏员判重，并保留不同演奏员的任务', async ({ page }) => {
+    await page.addInitScript(() => {
+        if (localStorage.getItem('v11_data')) return;
+        localStorage.setItem('v9_data', JSON.stringify({
+            settings: {
+                projects: [{ id: 'P', name: 'Demo project' }],
+                instruments: [{ id: 'I', name: 'Violin' }],
+                musicians: [{ id: 'A', name: 'Player Alpha' }, { id: 'B', name: 'Player Beta' }],
+            },
+            pool: [{ id: 'EXISTING', projectId: 'P', instrumentId: 'I', musicianId: 'A', musicDuration: '01:00' }],
+            tasks: [],
+        }));
+    });
     await bootApp(page);
     await page.getByRole('button', { name: 'New Task' }).click();
-    const modal = page.locator('.modal-overlay');
+    const modal = page.locator('.modal-overlay').filter({ has: page.getByRole('heading', { name: '添加新任务' }) });
     await expect(modal).toBeVisible();
 
-    await pickQuickAddOption(page, 'Project', '搜索项目...', 'Project A');
-    await pickQuickAddOption(page, 'Instrument', '搜索乐器...', 'Instrument A');
-    await pickQuickAddOption(page, 'Musician', '搜索人员...', 'Musician A');
-    await page.locator('input[placeholder="00:00"]').fill('01:30');
-    await modal.locator('button[class*="007aff"]').click();
+    await pickQuickAddOption(modal, 'Project', '搜索项目...', 'Demo project');
+    await pickQuickAddOption(modal, 'Instrument', '搜索乐器...', 'Violin');
+    await pickQuickAddOption(modal, 'REC / 演奏员（可稍后分配）', '搜索人员...', 'Player Alpha');
+    const add = modal.getByRole('button', { name: '添加任务' });
+    await expect(modal.getByRole('status')).toHaveText('已创建任务');
+    await expect(add).toBeDisabled();
 
+    await pickQuickAddOption(modal, 'REC / 演奏员（可稍后分配）', '搜索人员...', 'Player Beta');
+    await expect(modal.getByRole('status')).toHaveCount(0);
+    await expect(add).toBeEnabled();
+    await modal.getByPlaceholder('00:00').fill('01:30');
+    await add.click();
     await expect(modal).toBeHidden();
-    await expect(page.getByText('2 Items')).toBeVisible();
 
-    // localStorage 持久化
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('v11_data')).pool
+        .map(({ projectId, instrumentId, musicianId }) => [projectId, instrumentId, musicianId])))
+        .toEqual([['P', 'I', 'A'], ['P', 'I', 'B']]);
     await page.reload();
     await expect(page.locator('#global-loader')).toBeHidden({ timeout: 15_000 });
-    await page.keyboard.press('Escape');
-    await expect(page.getByText('2 Items')).toBeVisible();
+    await expect(page.getByText('Player Alpha', { exact: true })).toBeVisible();
+    await expect(page.getByText('Player Beta', { exact: true })).toBeVisible();
 });
 
 test('月视图与周视图切换', async ({ page }) => {

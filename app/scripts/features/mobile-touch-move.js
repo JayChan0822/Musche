@@ -1,3 +1,5 @@
+import { findMobileCalendarDrop } from '../utils/mobile-calendar-drop.js';
+
 export function registerMobileTouchMoveFeature(context) {
   const { refs, state, actions = {} } = context;
   const { isMobile, currentView, weekContainer, dayViewOpen, dayViewContainer } = refs;
@@ -70,18 +72,11 @@ export function registerMobileTouchMoveFeature(context) {
     }
   };
 
-  const updateDropSlotHighlight = (touch) => {
-    const target = elementFromPoint(touch.clientX, touch.clientY);
-    if (state.activeDropSlot) state.activeDropSlot.classList.remove('drag-over');
-    state.activeDropSlot = null;
-
-    if (target) {
-      const slot = target.closest('.grid-slot, .droppable-slot');
-      if (slot) {
-        state.activeDropSlot = slot;
-        state.activeDropSlot.classList.add('drag-over');
-      }
-    }
+  const updateDropSlotHighlight = (slot) => {
+    if (state.activeDropSlot === slot) return;
+    state.activeDropSlot?.classList.remove('drag-over');
+    state.activeDropSlot = slot;
+    slot?.classList.add('drag-over');
   };
 
   // 命中测试 / 高亮 / 边缘检测都会强制布局或样式重算，
@@ -93,6 +88,15 @@ export function registerMobileTouchMoveFeature(context) {
     dragFrameQueued = false;
     const touch = lastDragTouch;
     if (!touch || !state.dragElClone) return; // 拖拽已结束，丢弃过期帧
+
+    const target = elementFromPoint(touch.clientX, touch.clientY);
+    const calendarDrop = findMobileCalendarDrop(target);
+    updateDropSlotHighlight(calendarDrop?.element ?? target?.closest('.grid-slot, .droppable-slot') ?? null);
+    if (target?.closest('.mc-calendar')) {
+      clearMonthSwitchTimer();
+      stopAutoScroll();
+      return;
+    }
 
     const scrollContainer = weekContainer.value;
 
@@ -106,12 +110,11 @@ export function registerMobileTouchMoveFeature(context) {
     } else if (currentView.value === 'month' && isMobile.value) {
       updateEdgePaging(touch, changeDate);
     }
-
-    updateDropSlotHighlight(touch);
   };
 
   const handleTouchMove = (event) => {
     const touch = event.touches[0];
+    if (!touch) return;
 
     if (state.longPressTimeout && !state.dragElClone) {
       const deltaX = Math.abs(touch.clientX - state.startX);

@@ -71,11 +71,8 @@ test('app bootstrap proxies import-data handlers through the shared lazy feature
     loaderName: 'loadImportDataFeature',
     appConsumerName: 'wireImportDataFeature',
     methods: [
-      'calculateRowStatusText',
-      'confirmCsvImport',
       'triggerMidiImportForProject',
       'handleMidiFile',
-      'toggleProjectCollapse',
       'selectImportGroup',
     ],
     forbiddenPattern: /importDataFeaturePromise|getImportDataFeature|withImportDataFeature/,

@@ -44,9 +44,8 @@ export function wireScheduleInteractionsFeature(assembly) {
             openAlertModal: (...args) => helpers.openAlertModal(...args),
 
             pushHistory: (...args) => helpers.pushHistory(...args),
-            isResourceCompleted: (...args) => helpers.isResourceCompleted(...args),
-            clearPoolRecord: (...args) => helpers.clearPoolRecord(...args),
-            clearAggregateRecords: (...args) => helpers.clearAggregateRecords(...args),
+            removeBooking: (...args) => helpers.removeBooking(...args),
+            refreshTrackList: () => assembly.features.history.refreshTrackList(),
             isContextSwitchingActive: () => isContextSwitching.value,
             isTaskGhost: (...args) => assembly.features.schedule.isTaskGhost(...args),
             jumpToGhostContext: (...args) => assembly.features.viewNavigation.jumpToGhostContext(...args),

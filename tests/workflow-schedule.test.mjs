@@ -14,34 +14,29 @@ test('explicit stage beats task project membership and EDIT aggregates belong to
   assert.equal(edit.stage,'edit'); assert.equal(edit.editorId,'E'); assert.equal(edit.musicianId,'');
   assert.equal(scheduleMatches(rec,edit),false);
   assert.deepEqual(scheduleIdentity({id:'E'},'aggregate','project'), {stage:'edit',editorId:'E',musicianId:'',projectId:''});
+  assert.equal(scheduleIdentity({id:'I1',assigneeId:''},'aggregate','instrument').musicianId, '');
   assert.equal(scheduleContext({projectId:'P'}).legacyProject,true);
 });
 
-test('conflicts block simultaneous schedules in the same stage and shared resources across stages', () => {
-  const task = { scheduleId:'A', stage:'rec', musicianId:'M', projectId:'P', date:'2026-09-28', startTime:'10:00', estDuration:'01:00:00' };
+test('only time overlaps with shared people or studios conflict within a day and schedule', () => {
+  const task = { scheduleId:'A', stage:'rec', musicianId:'M', projectId:'P', date:'2026-09-28', startTime:'10:00', estDuration:'01:00:00', studioId:'S1' };
   const refs = { scheduledTasks: ref([task]), itemPool:ref([]), currentSessionId:ref('S_DEFAULT'), sidebarTab:ref('musician') };
-  const f = registerScheduleFeature({refs,state:{settings:{}},utils:{parseTime,timeToMinutes:mins},actions:{}});
+  const f = registerScheduleFeature({refs,state:{settings:{studios:[{id:'S1',name:'Studio A'}]}},utils:{parseTime,timeToMinutes:mins},actions:{}});
   assert.equal(f.checkOverlap(task.date,'10:15','00:30:00',null,'project',{stage:'edit',editorId:'M'}),true);
-  assert.equal(f.checkOverlap(task.date,'10:15','00:30:00',null,'musician',{stage:'rec',musicianId:'N'}),true);
-  assert.equal(f.checkOverlap(task.date,'10:15','00:30:00',null,'musician',{stage:'rec'}),true);
+  assert.equal(f.checkOverlap(task.date,'10:15','00:30:00',null,'musician',{stage:'rec',musicianId:'N',projectId:'P',studioId:'S2'}),false);
+  assert.equal(f.checkOverlap(task.date,'10:15','00:30:00',null,'musician',{stage:'rec',musicianId:'__UNASSIGNED__'}),false);
+  assert.equal(f.checkOverlap(task.date,'10:15','00:30:00',null,'musician',{isCalendarEvent:true}),false);
   assert.equal(f.checkOverlap(task.date,'10:15','00:30:00',null,'project',{stage:'edit',editorId:'N'}),false);
   assert.equal(f.checkOverlap(task.date,'10:15','00:30:00','A','musician',task),false);
   assert.equal(f.checkOverlap('2026-09-29','10:15','00:30:00',null,'musician',{stage:'rec',musicianId:'N'}),false);
   assert.equal(f.checkOverlap(task.date,'11:00','00:30:00',null,'project',{stage:'edit',editorId:'M'}),false);
-  task.studioId='Studio'; refs.scheduledTasks.value=[task];
-  assert.equal(f.checkOverlap(task.date,'10:15','00:30:00',null,'musician',{stage:'rec',musicianId:'N',studioId:'Studio'}),true);
-  assert.equal(f.checkOverlap(task.date,'10:15','00:30:00',null,'project',{stage:'edit',editorId:'N',studioId:'Studio'}),true);
+  assert.equal(f.checkOverlap(task.date,'10:15','00:30:00',null,'musician',{stage:'rec',musicianId:'N',studioId:'S1'}),true);
+  assert.equal(f.checkOverlap(task.date,'10:15','00:30:00',null,'project',{stage:'edit',editorId:'N',editInfo:{studio:'studio a / Studio B'}}),true);
+  assert.equal(f.checkOverlap(task.date,'10:15','00:30:00',null,'musician',scheduleIdentity({
+    musicianId:'N', recordingInfo:{studio:'Studio A'},
+  }, 'pool', 'musician')),true);
   refs.currentSessionId.value='OTHER';
-  assert.equal(f.checkOverlap(task.date,'10:15','00:30:00',null,'musician',{stage:'rec',musicianId:'N'}),false);
-});
-
-test('deleting EDIT individual allocation clears only EDIT recording', () => {
-  const item = {id:'T',musicianId:'M',editorId:'E',projectId:'P',records:{musician:{actualDuration:'01:00:00'},project:{actualDuration:'00:30:00'}}};
-  const refs = {itemPool:ref([item]),sidebarTab:ref('musician')};
-  const f = registerScheduleDeletionFeature({refs,state:{},actions:{autoUpdateEfficiency(){}}});
-  f.clearPoolRecord('T',{stage:'edit',templateId:'T',editorId:'E'});
-  assert.equal(refs.itemPool.value[0].records.musician.actualDuration,'01:00:00');
-  assert.equal(refs.itemPool.value[0].records.project.actualDuration,'');
+  assert.equal(f.checkOverlap(task.date,'10:15','00:30:00',null,'musician',{stage:'rec',musicianId:'M',studioId:'S1'}),false);
 });
 
 test('removing a calendar block preserves actual work in both stages', () => {
@@ -72,9 +67,10 @@ test('deleting EDIT aggregate preserves REC data and other sessions', () => {
   const schedule = {scheduleId:'E1',stage:'edit',editorId:'E',date:'2026-09-28',startTime:'10:00'};
   const makeItem = sessionId => ({id:sessionId,sessionId,editorId:'E',musicianId:'M',sectionIndex:0,records:{musician:{actualDuration:'01:00:00'},project:{actualDuration:'00:30:00'}}});
   const refs = {scheduledTasks:ref([schedule]),currentSessionId:ref('S_DEFAULT'),itemPool:ref([makeItem('S_DEFAULT'),makeItem('OTHER')]),sidebarTab:ref('project')};
-  const f=registerScheduleDeletionFeature({refs,state:{},actions:{autoUpdateEfficiency(){}}});
-  f.clearAggregateRecords(schedule);
-  assert.equal(refs.itemPool.value[0].records.project.actualDuration,'');
+  const f=registerScheduleDeletionFeature({refs,state:{},actions:{pushHistory(){}}});
+  assert.equal(f.removeBooking(schedule), true);
+  assert.equal(refs.itemPool.value[0].splitViews.project.sectionIndex, -1);
+  assert.equal(refs.itemPool.value[0].records.project.actualDuration,'00:30:00');
   assert.equal(refs.itemPool.value[0].records.musician.actualDuration,'01:00:00');
   assert.equal(refs.itemPool.value[1].records.project.actualDuration,'00:30:00');
 });

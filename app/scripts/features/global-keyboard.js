@@ -1,4 +1,7 @@
 import { nextSidebarTab } from '../utils/sidebar-tabs.js';
+import { peekItemSplitState } from '../utils/split-state.js';
+import { clearItemScheduleLinks, hasStableScheduleLinks } from '../utils/stable-schedule.js';
+import { findScheduledBlock } from '../utils/schedule-context.js';
 
 export function registerGlobalKeyboardFeature(context) {
   const { refs, state = {}, actions = {} } = context;
@@ -11,6 +14,7 @@ export function registerGlobalKeyboardFeature(context) {
     showSettings = falseRef(),
     showEditor = falseRef(),
     showTrackList = falseRef(),
+    trackListPinned = falseRef(),
     showAuthModal = falseRef(),
     showCropModal = falseRef(),
     showMobileMenu = falseRef(),
@@ -24,7 +28,6 @@ export function registerGlobalKeyboardFeature(context) {
     showCreditModal = falseRef(),
     showMidiManager = falseRef(),
     showMidiImportModal = falseRef(),
-    showCsvImportModal = falseRef(),
     showProjectInfoModal = falseRef(),
     showDurationPicker = falseRef(),
     showImportModal = falseRef(),
@@ -55,7 +58,6 @@ export function registerGlobalKeyboardFeature(context) {
     closeConfirmModal = () => {},
     closeInputModal = () => {},
     closeImportMenu = () => {},
-    toggleAllProjectCollapse = () => {},
     undo = () => {},
     redo = () => {},
     switchView = () => {},
@@ -68,10 +70,7 @@ export function registerGlobalKeyboardFeature(context) {
     clearSelection = () => {},
     pushHistory = () => {},
     cancelPendingTrackSave = () => {},
-    isResourceCompleted = () => false,
-    clearPoolRecord = () => {},
-    clearAggregateRecords = () => {},
-    openAlertModal = () => {},
+    removeBooking = () => false,
     getActiveElement = () => document.activeElement,
     queryActiveSidebarSelection = () => (
       document.querySelector('#sidebar .border-blue-600') ||
@@ -92,21 +91,21 @@ export function registerGlobalKeyboardFeature(context) {
   };
 
   const hasAnyModalOpen = () => (
-    showSettings.value || showEditor.value || showTrackList.value ||
+    showSettings.value || showEditor.value || (showTrackList.value && !trackListPinned.value) ||
     showAuthModal.value || showCropModal.value || showMobileMenu.value ||
     showColorPickerModal.value || showMobileTaskInput.value ||
     showQuickAddModal.value || showRecInfoModal.value ||
     showConfirmModal.value || showInputModal.value ||
     showSplitModal.value || showCreditModal.value ||
-    showMidiManager.value || showMidiImportModal.value || showCsvImportModal.value ||
+    showMidiManager.value || showMidiImportModal.value ||
     showProjectInfoModal.value
   );
 
   const handleEscape = (event) => {
-    if (showDurationPicker.value) { closePicker(); event.preventDefault(); return true; }
-    if (showColorPickerModal.value) { showColorPickerModal.value = false; event.preventDefault(); return true; }
     if (showConfirmModal.value) { closeConfirmModal(); event.preventDefault(); return true; }
     if (showInputModal.value) { closeInputModal(); event.preventDefault(); return true; }
+    if (showDurationPicker.value) { closePicker(); event.preventDefault(); return true; }
+    if (showColorPickerModal.value) { showColorPickerModal.value = false; event.preventDefault(); return true; }
 
     if (showProjectInfoModal.value) {
       showProjectInfoModal.value = false;
@@ -132,12 +131,6 @@ export function registerGlobalKeyboardFeature(context) {
     if (showCropModal.value) { showCropModal.value = false; event.preventDefault(); return true; }
     if (showImportModal.value) { showImportModal.value = false; event.preventDefault(); return true; }
 
-    if (showCsvImportModal.value) {
-      showCsvImportModal.value = false;
-      event.preventDefault();
-      return true;
-    }
-
     if (showMidiImportModal.value) {
       if (activeImportMenu.rowId) closeImportMenu();
       else showMidiImportModal.value = false;
@@ -152,7 +145,7 @@ export function registerGlobalKeyboardFeature(context) {
       return true;
     }
 
-    if (showTrackList.value) { showTrackList.value = false; event.preventDefault(); return true; }
+    if (showTrackList.value && !trackListPinned.value) { showTrackList.value = false; event.preventDefault(); return true; }
 
     if (showMobileTaskInput.value) {
       if (activeDropdown.value) activeDropdown.value = null;
@@ -186,6 +179,12 @@ export function registerGlobalKeyboardFeature(context) {
 
     if (activeDropdown.value) { activeDropdown.value = null; event.preventDefault(); return true; }
 
+    if (showTrackList.value && trackListPinned.value && getActiveElement()?.closest?.('.desktop-track-list-dock')) {
+      showTrackList.value = false;
+      event.preventDefault();
+      return true;
+    }
+
     if (selectedTaskId.value || selectedPoolIds.value.size > 0) {
       clearSelection();
       event.preventDefault();
@@ -200,11 +199,6 @@ export function registerGlobalKeyboardFeature(context) {
     if (isTypingInFormControl()) return true;
 
     event.preventDefault();
-
-    if (showCsvImportModal.value) {
-      toggleAllProjectCollapse();
-      return true;
-    }
 
     if (showMidiManager.value) {
       const midiGroups = getMidiManagerExpandedGroups();
@@ -322,8 +316,8 @@ export function registerGlobalKeyboardFeature(context) {
   const handleScheduleMove = (event) => {
     if (!selectedTaskId.value || selectedSource.value !== 'schedule') return false;
 
-    const task = scheduledTasks.value.find((candidate) => candidate.scheduleId === selectedTaskId.value);
-    if (!task) return true;
+    const task = findScheduledBlock(scheduledTasks.value, selectedTaskId.value, currentSessionId.value || 'S_DEFAULT');
+    if (!task) return false;
 
     const keyMap = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
     const direction = keyMap[event.key];
@@ -336,46 +330,36 @@ export function registerGlobalKeyboardFeature(context) {
   };
 
   const deleteSelectedPoolItems = () => {
-    let canDeleteAll = true;
-    for (const id of selectedPoolIds.value) {
-      const task = itemPool.value.find((item) => item.id === id);
-      if (task && !checkCanDeleteSplit(task)) {
-        canDeleteAll = false;
-        break;
+    const viewType = sidebarTab.value === 'project' ? 'project' : 'musician';
+    const inSession = item => (item.sessionId || 'S_DEFAULT') === (currentSessionId.value || 'S_DEFAULT');
+    const selected = itemPool.value.filter(task => inSession(task) && selectedPoolIds.value.has(task.id));
+    if (!selected.every(task => checkCanDeleteSplit(task, { viewType, wholeTask: true }))) return;
+
+    const settings = getSettings();
+    const removed = new Set();
+    for (const task of selected) {
+      const isPart = peekItemSplitState(task, viewType).splitFromId;
+      if (!isPart || restoreSplitTime(task, { viewType })) {
+        clearItemScheduleLinks(settings, task);
+        removed.add(task.id);
       }
     }
-    if (!canDeleteAll) return;
-
-    selectedPoolIds.value.forEach((id) => {
-      const task = itemPool.value.find((item) => item.id === id);
-      if (task) {
-        const shouldRemoveTask = restoreSplitTime(task);
-        if (!shouldRemoveTask) selectedPoolIds.value.delete(id);
-      }
-    });
-    scheduledTasks.value = scheduledTasks.value.filter((task) => !selectedPoolIds.value.has(task.templateId));
-    itemPool.value = itemPool.value.filter((item) => !selectedPoolIds.value.has(item.id));
+    if (!hasStableScheduleLinks(settings)) {
+      scheduledTasks.value = scheduledTasks.value.filter(task => !inSession(task) || !removed.has(task.templateId));
+    }
+    itemPool.value = itemPool.value.filter(item => !inSession(item) || !removed.has(item.id));
     cleanupEmptySchedules();
     clearSelection();
     pushHistory();
   };
 
   const deleteSelectedScheduleTask = async () => {
-    const taskToDelete = scheduledTasks.value.find((task) => task.scheduleId === selectedTaskId.value);
+    const sessionId = currentSessionId.value || 'S_DEFAULT';
+    const taskToDelete = findScheduledBlock(scheduledTasks.value, selectedTaskId.value, sessionId);
 
-    if (taskToDelete && await isResourceCompleted(taskToDelete)) {
-      return openAlertModal('无法删除', '该任务处于【完成】保护状态。');
-    }
-
-    if (!taskToDelete) return undefined;
-
-    if (taskToDelete.templateId) await clearPoolRecord(taskToDelete.templateId, taskToDelete, true);
-    else await clearAggregateRecords(taskToDelete, true);
-
-    scheduledTasks.value = scheduledTasks.value.filter((task) => task.scheduleId !== selectedTaskId.value);
-    clearSelection();
-    pushHistory();
-    return undefined;
+    if (taskToDelete && await removeBooking(taskToDelete, { expectedBlock: taskToDelete }) &&
+        (currentSessionId.value || 'S_DEFAULT') === sessionId && selectedSource.value === 'schedule' &&
+        String(selectedTaskId.value) === String(taskToDelete.scheduleId)) clearSelection();
   };
 
   const handleDelete = (event) => {

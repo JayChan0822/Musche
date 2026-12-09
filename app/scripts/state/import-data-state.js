@@ -10,7 +10,6 @@ export function createImportDataState({ computed, reactive, shallowRef }) {
     const importDataFeatureRef = shallowRef(null);
     const forward = (key, fallback) => computed(() => importDataFeatureRef.value?.[key]?.value ?? fallback);
 
-    const groupedCsvData = forward('groupedCsvData', []);
     const availableInstrumentGroups = forward('availableInstrumentGroups', []);
     const midiGroupData = forward('midiGroupData', []);
     const currentMidiDisplayList = forward('currentMidiDisplayList', []);
@@ -29,7 +28,6 @@ export function createImportDataState({ computed, reactive, shallowRef }) {
 
     return {
         importDataFeatureRef,
-        groupedCsvData,
         availableInstrumentGroups,
         midiGroupData,
         currentMidiDisplayList,

@@ -16,6 +16,21 @@ test('future schemas and malformed data are refused',()=>{
  assert.throws(()=>migrateWorkflowContent({schemaVersion:12}),/newer/);
  assert.throws(()=>migrateWorkflowContent({pool:{}}),/pool/);
 });
+test('part migration retains documented legacy part names and manual titles', () => {
+  const pool = [
+    { id: 'csv', name: 'Violin ２' },
+    { id: 'ordinary', name: 'Violin 2', instrumentNameSuffix: ' 2' },
+    { id: 'custom', name: 'Opening theme' },
+    { id: 'midi', name: 'Custom display', midiSource: { instrumentId: 'I', projectId: 'P', partName: 'Solo' } },
+    { id: 'midi-base', name: 'Violin', midiSource: { instrumentId: 'I', projectId: 'P', partName: 'VIOLIN' } },
+    { id: 'explicit', name: 'Violin 2', partName: '' },
+  ].map(item => ({ instrumentId: 'I', projectId: 'P', ...item }));
+  const data = migrateWorkflowContent({ pool, tasks: [], settings: { instruments: [{ id: 'I', name: 'Violin' }] } });
+  assert.deepEqual(data.pool.map(item => item.partName), ['Violin ２', '', '', 'Solo', '', '']);
+  assert.deepEqual(data.pool.map(item => item.name), pool.map(item => item.name));
+  data.settings.instruments[0].name = 'Fiddle';
+  assert.deepEqual(migrateWorkflowContent(data).pool.map(item => item.partName), data.pool.map(item => item.partName));
+});
 test('backup preserves first original for each source and fails closed',()=>{
  const data=new Map();const storage={getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)};
  const original={pool:[{id:'original'}]}; const key=preserveWorkflowBackup(storage,original,'guest');

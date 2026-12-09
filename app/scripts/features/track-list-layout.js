@@ -1,7 +1,6 @@
-import { getWorkLogs } from '../utils/workflow-ledger.js';
-import { stageFromView } from '../utils/workflow.js';
-import { assignItemSchedule, projectItemSection, hasStableScheduleLinks } from '../utils/stable-schedule.js';
-import { setItemSplitState } from '../utils/split-state.js';
+import { getScheduleStage, stageFromView } from '../utils/workflow.js';
+import { assignItemSchedule, getTrackListSectionIndex, projectItemSection, hasStableScheduleLinks } from '../utils/stable-schedule.js';
+import { peekItemSplitState, setItemSplitState } from '../utils/split-state.js';
 // 布局与排序：日程块自动分配、按录音记录自动调整、排序比较器、会话比例与分配时长。
 // 从 track-list.js 抽取（2026-08 模块化重构 P2b）。纯领域逻辑，不触碰 DOM。
 export function createTrackListLayout(deps) {
@@ -15,7 +14,10 @@ export function createTrackListLayout(deps) {
     openAlertModal,
     pushHistory,
     getViewType,
+    checkOverlap = () => false,
   } = deps;
+  const sectionFor = item => getTrackListSectionIndex(settings, item, getViewType(), trackListData.value.schedules);
+  const partFor = item => peekItemSplitState(item, getViewType());
 
   const autoDistributeSections = () => {
     const listData = trackListData.value;
@@ -73,12 +75,12 @@ export function createTrackListLayout(deps) {
 
     let totalMovableMusicSec = 0;
     movableItems.forEach((item) => {
-      totalMovableMusicSec += parseTime(item.musicDuration || '00:00');
+      totalMovableMusicSec += parseTime(partFor(item).musicDuration || '00:00');
     });
 
     movableItems.forEach((item) => {
       let allocatedSec = 0;
-      const itemMusicSec = parseTime(item.musicDuration || '00:00');
+      const itemMusicSec = parseTime(partFor(item).musicDuration || '00:00');
 
       if (totalMovableMusicSec > 0 && totalRemainingCapacity > 0) {
         allocatedSec = (itemMusicSec / totalMovableMusicSec) * totalRemainingCapacity;
@@ -126,27 +128,32 @@ export function createTrackListLayout(deps) {
     pushHistory();
   };
 
-  const autoResizeScheduleByRecords = (isSilent = false) => {
-    const sections = trackListData.value.schedules;
-    const items = trackListData.value.items;
+  const autoResizeScheduleByRecords = (isSilent = false, workspace) => {
+    const sections = trackListData.value.schedules || [];
+    const liveItems = trackListData.value.items || [];
+    const catalog = workspace ? workspace.settings : settings;
+    const bookings = workspace?.tasks ?? scheduledTasks.value;
     const viewType = getViewType();
-
-    if (hasStableScheduleLinks(settings)) items.forEach((item) => projectItemSection(settings, item, viewType, sections));
+    const stage = stageFromView(viewType);
+    const stable = hasStableScheduleLinks(catalog);
+    const items = !stable && workspace ? workspace.pool.filter(item => liveItems.some(live =>
+      live.id === item.id && live.sessionId === item.sessionId)) : liveItems;
+    if (stable && !workspace) items.forEach((item) => projectItemSection(catalog, item, viewType, sections));
     let hasUpdate = false;
+    let hasConflict = false;
 
     sections.forEach((scheduleRef, sectionIndex) => {
       if (!scheduleRef) return;
 
-      const sectionItems = items.filter((item) => (item.sectionIndex || 0) === sectionIndex);
-      if (sectionItems.length === 0) return;
-
       let minMins = Infinity;
       let maxMins = -Infinity;
 
-      const sectionRecords = hasStableScheduleLinks(settings)
-        ? items.flatMap((item) => getWorkLogs(settings, item, stageFromView(viewType)).filter(log =>
-          String(log.scheduleId) === String(scheduleRef.scheduleId) && log.date === scheduleRef.date))
-        : sectionItems.map(item => item.records[viewType]);
+      const session = scheduleRef.sessionId || 'S_DEFAULT';
+      const sectionRecords = stable
+        ? catalog.workflow.workLogs.filter(log => !log.voided && log.stage === stage &&
+          (log.sessionId || 'S_DEFAULT') === session &&
+          String(log.scheduleId) === String(scheduleRef.scheduleId) && log.date === scheduleRef.date)
+        : items.filter(item => (item.sectionIndex || 0) === sectionIndex).map(item => item.records?.[viewType]);
       sectionRecords.forEach((rec) => {
         if (!rec) return;
 
@@ -174,8 +181,9 @@ export function createTrackListLayout(deps) {
 
       if (durationMins <= 0) return;
 
-      const taskInMainArray = scheduledTasks.value.find(
-        (task) => task.scheduleId === scheduleRef.scheduleId,
+      const taskInMainArray = bookings.find(
+        (task) => String(task.scheduleId) === String(scheduleRef.scheduleId) &&
+          (task.sessionId || 'S_DEFAULT') === session && getScheduleStage(task) === getScheduleStage(scheduleRef),
       );
 
       if (taskInMainArray) {
@@ -188,6 +196,10 @@ export function createTrackListLayout(deps) {
           taskInMainArray.startTime !== newStartTimeStr ||
           taskInMainArray.estDuration !== newDurationStr
         ) {
+          if (checkOverlap(taskInMainArray.date, newStartTimeStr, newDurationStr, taskInMainArray.scheduleId, viewType, taskInMainArray, bookings)) {
+            hasConflict = true;
+            return;
+          }
           taskInMainArray.startTime = newStartTimeStr;
           taskInMainArray.estDuration = newDurationStr;
           hasUpdate = true;
@@ -195,7 +207,9 @@ export function createTrackListLayout(deps) {
       }
     });
 
-    if (hasUpdate) {
+    if (hasConflict && !isSilent) {
+      openAlertModal('日程时间冲突', '实际录音记录已保留。与其他安排冲突的日程块保留原时间。');
+    } else if (hasUpdate) {
       if (!isSilent) {
         openAlertModal('自动调整完成', '日程块已根据实际录音时间精确调整。');
       }
@@ -258,7 +272,7 @@ export function createTrackListLayout(deps) {
     if (actualSeconds === 0) return '-';
 
     const totalMusicSeconds = items.reduce(
-      (sum, item) => sum + parseTime(item.musicDuration),
+      (sum, item) => sum + parseTime(partFor(item).musicDuration),
       0,
     );
 
@@ -269,18 +283,18 @@ export function createTrackListLayout(deps) {
 
   const calculateProportionalDuration = (item) => {
     if (!trackListData.value.taskRef || !trackListData.value.items || trackListData.value.items.length === 0) {
-      return item.estDuration;
+      return partFor(item).estDuration;
     }
 
     const blockSeconds = parseTime(trackListData.value.taskRef.estDuration);
     const totalMusicSeconds = trackListData.value.items.reduce(
-      (sum, trackItem) => sum + parseTime(trackItem.musicDuration || '00:00'),
+      (sum, trackItem) => sum + parseTime(partFor(trackItem).musicDuration || '00:00'),
       0,
     );
 
-    if (totalMusicSeconds === 0) return item.estDuration;
+    if (totalMusicSeconds === 0) return partFor(item).estDuration;
 
-    const itemMusicSeconds = parseTime(item.musicDuration || '00:00');
+    const itemMusicSeconds = parseTime(partFor(item).musicDuration || '00:00');
     const allocatedSeconds = (itemMusicSeconds / totalMusicSeconds) * blockSeconds;
 
     return formatSecs(Math.round(allocatedSeconds));
@@ -288,16 +302,16 @@ export function createTrackListLayout(deps) {
 
   const compareTrackItems = (a, b, viewType, sectionFirst) => {
     if (sectionFirst) {
-      const secA = a.sectionIndex || 0;
-      const secB = b.sectionIndex || 0;
+      const secA = sectionFor(a);
+      const secB = sectionFor(b);
       if (secA !== secB) return secA - secB;
     }
 
     if (!!a.isSkipped !== !!b.isSkipped) return a.isSkipped ? 1 : -1;
 
     if (!sectionFirst) {
-      const secA = a.sectionIndex || 0;
-      const secB = b.sectionIndex || 0;
+      const secA = sectionFor(a);
+      const secB = sectionFor(b);
       if (secA !== secB) return secA - secB;
 
       if (!!a.isSkipped !== !!b.isSkipped) return a.isSkipped ? 1 : -1;

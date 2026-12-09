@@ -44,6 +44,7 @@ export function wireSplitTaskFeature(assembly) {
             pushHistory: (...args) => helpers.pushHistory(...args),
             autoUpdateEfficiency: (...args) => assembly.features.ratio.autoUpdateEfficiency(...args),
             autoSortTrackList: (...args) => helpers.autoSortTrackList(...args),
+            checkOverlap: (...args) => helpers.checkOverlap(...args),
 
         },
     });

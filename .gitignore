@@ -9,6 +9,8 @@ playwright-report/
 app/config.local.js
 dist/
 app/dist/
+src-tauri/target/
+src-tauri/gen/schemas/
 node_modules/
 www/
 

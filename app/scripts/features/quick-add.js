@@ -1,4 +1,6 @@
 import { computed } from 'vue';
+import { conflictsWithAssignedTask, normalizePartName } from '../utils/workflow.js';
+import { commitWorkspaceChange } from '../domain/workspace-command.js';
 
 export function registerQuickAddFeature(context) {
   const { refs, state, utils, actions } = context;
@@ -35,6 +37,21 @@ export function registerQuickAddFeature(context) {
   const currentQuickAddGroups = computed(() => {
     const type = quickAddType.value;
     return getExistingGroups(type === 'editor' ? 'musician' : type);
+  });
+
+  const selectedMidiSource = () => {
+    const source = newItem._midiSource;
+    return source?.projectId === newItem.projectId && source?.instrumentId === newItem.instrumentId ? source : null;
+  };
+
+  const selectedPartName = (instrumentName) => {
+    const sourceName = selectedMidiSource()?.partName;
+    return newItem._autoSuggestedName && normalizePartName(sourceName) !== normalizePartName(instrumentName) ? sourceName || '' : '';
+  };
+  const hasExistingQuickAddTask = computed(() => {
+    const instrumentName = getNameById(newItem.instrumentId, 'instrument');
+    const candidate = { ...newItem, partName: selectedPartName(instrumentName) };
+    return itemPool.value.some(item => conflictsWithAssignedTask(item, candidate, currentSessionId.value || 'S_DEFAULT', instrumentName));
   });
 
   const openQuickAdd = (type, initialName = '') => {
@@ -108,6 +125,11 @@ export function registerQuickAddFeature(context) {
   };
 
   const addItemToPool = () => {
+    if (hasExistingQuickAddTask.value) {
+      openAlertModal('已创建任务', '当前日程中，该项目、乐器和演奏员的组合已有任务。');
+      return;
+    }
+
     if (!newItem.projectId || !newItem.instrumentId || !newItem.musicDuration) {
       openAlertModal('信息不完整', '请填写项目、乐器和内容时长；负责人可以稍后分配');
       return;
@@ -141,20 +163,25 @@ export function registerQuickAddFeature(context) {
       ratio: rMusician,
       estDuration: calculateEstTime(newItem.musicDuration, rMusician),
       name: finalName,
+      partName: selectedPartName(baseInstName),
     };
-
-    const finalItem = ensureItemRecords(rawItem);
-    itemPool.value.push(finalItem);
+    if (!newItem._autoSuggestedName) rawItem.instrumentNameSuffix = finalName.slice(baseInstName.length);
+    const midiSource = selectedMidiSource();
+    if (midiSource) rawItem.midiSource = { ...midiSource };
+    const result = commitWorkspaceChange({ itemPool }, ({ pool }) => {
+      pool.push(ensureItemRecords(rawItem));
+    }, { pushHistory, openAlertModal });
+    if (!result.ok) return;
 
     newItem._autoSuggestedName = null;
-
-    pushHistory();
+    newItem._midiSource = null;
 
     showMobileTaskInput.value = false;
   };
 
   return {
     currentQuickAddGroups,
+    hasExistingQuickAddTask,
     openQuickAdd,
     onMusicianSelect,
     confirmQuickAdd,

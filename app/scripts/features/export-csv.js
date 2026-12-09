@@ -1,4 +1,4 @@
-import { getPartAllocation } from '../utils/workflow-ledger.js';
+import { hasStableScheduleLinks, isWorkPartAllocatedTo } from '../utils/stable-schedule.js';
 import { getScheduleStage, viewFromStage, getAssigneeId } from '../utils/workflow.js';
 import { scheduleContext, itemMatchesSchedule } from '../utils/schedule-context.js';
 import { peekItemSplitState } from '../utils/split-state.js';
@@ -44,9 +44,9 @@ export function registerExportCsvFeature(context) {
     scheduledTasks.value.forEach((t) => { if (t.projectId) ids.add(t.projectId); });
     itemPool.value.forEach((i) => { if (i.projectId) ids.add(i.projectId); });
     return [...ids]
-      .map((id) => ({ id, name: getNameById(id, 'project') }))
+      .map(id => ({ ...settings.projects?.find(item => item.id === id), id, name: getNameById(id, 'project') }))
       .filter((o) => o.name && o.name !== '未知项目')
-      .sort((a, b) => a.name.localeCompare(b.name));
+      .sort((a, b) => a.name.localeCompare(b.name, 'zh-CN', { numeric: true }));
   });
 
   const exportMusicianOptions = computed(() => {
@@ -54,18 +54,18 @@ export function registerExportCsvFeature(context) {
     scheduledTasks.value.forEach((t) => { if (getAssigneeId(t, getScheduleStage(t))) ids.add(getAssigneeId(t, getScheduleStage(t))); });
     itemPool.value.forEach((i) => { if (i.musicianId) ids.add(i.musicianId); if (i.editorId) ids.add(i.editorId); });
     return [...ids]
-      .map((id) => ({ id, name: getNameById(id, 'musician') }))
+      .map(id => ({ ...settings.musicians?.find(item => item.id === id), id, name: getNameById(id, 'musician') }))
       .filter((o) => o.name && o.name !== '未知演奏员')
-      .sort((a, b) => a.name.localeCompare(b.name));
+      .sort((a, b) => a.name.localeCompare(b.name, 'zh-CN', { numeric: true }));
   });
 
   const exportInstrumentOptions = computed(() => {
     const ids = new Set();
     itemPool.value.forEach((i) => { if (i.instrumentId) ids.add(i.instrumentId); });
     return [...ids]
-      .map((id) => ({ id, name: getNameById(id, 'instrument'), group: getInstrumentFamily(id) }))
+      .map(id => ({ ...settings.instruments?.find(item => item.id === id), id, name: getNameById(id, 'instrument'), group: getInstrumentFamily(id) }))
       .filter((o) => o.name && o.name !== '未知乐器')
-      .sort((a, b) => (a.group || '').localeCompare(b.group || '') || a.name.localeCompare(b.name));
+      .sort((a, b) => a.name.localeCompare(b.name, 'zh-CN', { numeric: true }));
   });
 
   const exportDateRange = computed(() => {
@@ -116,7 +116,7 @@ export function registerExportCsvFeature(context) {
     const map = new Map();
     Object.values(groups).forEach((group) => {
       group.sort((a, b) => a.date.localeCompare(b.date) || timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
-      group.forEach((t, idx) => map.set(t.scheduleId, idx));
+      group.forEach((t, idx) => map.set(t, idx));
     });
     return map;
   }
@@ -128,7 +128,7 @@ export function registerExportCsvFeature(context) {
       const view = viewFromStage(getScheduleStage(schedule));
       const part = peekItemSplitState(item, view);
       if (!part.active) return false;
-      if (settings.workflow?.version === 11) return getPartAllocation(settings, item, getScheduleStage(schedule))?.scheduleId === schedule.scheduleId;
+      if (hasStableScheduleLinks(settings)) return isWorkPartAllocatedTo(settings, item, schedule);
       if (schedule.templateId) return item.id === schedule.templateId;
       return itemMatchesSchedule(item, schedule) && part.sectionIndex === scheduleIndex;
     });
@@ -190,7 +190,7 @@ export function registerExportCsvFeature(context) {
       if (dateFrom && schedule.date < dateFrom) return;
       if (dateTo && schedule.date > dateTo) return;
 
-      const idxInfo = scheduleIndexMap.get(schedule.scheduleId);
+      const idxInfo = scheduleIndexMap.get(schedule);
       if (idxInfo === undefined) return;
 
       const stage = getScheduleStage(schedule);
@@ -303,9 +303,14 @@ export function registerExportCsvFeature(context) {
   }
 
   function toggleFilterAll(setName, allIds) {
-    const s = exportFilter[setName];
-    const allSelected = allIds.every((id) => s.has(id));
-    exportFilter[setName] = allSelected ? new Set() : new Set(allIds);
+    if (allIds.length === 0) return;
+    const next = new Set(exportFilter[setName]);
+    const allSelected = allIds.every(id => next.has(id));
+    for (const id of allIds) {
+      if (allSelected) next.delete(id);
+      else next.add(id);
+    }
+    exportFilter[setName] = next;
   }
 
   async function confirmExport() {

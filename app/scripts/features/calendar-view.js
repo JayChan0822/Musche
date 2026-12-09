@@ -35,6 +35,7 @@ export function registerCalendarViewFeature(context) {
     future: 18,
   });
   const isLoadingMore = ref(false);
+  const mobileBookingFocus = ref(null);
   const dateTransitionName = ref('slide-next');
   // 切周时日期表头与任务格一起滑动，时间标尺固定。
   const weekTransitionName = ref('week-slide-next');
@@ -462,7 +463,12 @@ export function registerCalendarViewFeature(context) {
     // 手机端：直接滑出当天日视图，不再把用户丢进没有返回按钮的周视图
     if (isMobile?.value && typeof openMobileDayView === 'function') {
       viewDate.value = targetDateObj;
-      openMobileDayView(targetTask.date);
+      openMobileDayView(targetTask.date, { scrollToFocus: false });
+      mobileBookingFocus.value = {
+        date: targetTask.date,
+        scheduleId: targetTask.scheduleId,
+        sessionId: targetTask.sessionId,
+      };
 
       if (flashingTaskId) {
         flashingTaskId.value = targetTask.scheduleId;
@@ -608,6 +614,7 @@ export function registerCalendarViewFeature(context) {
     handleHeaderDoubleTap,
     handleMonthCellDoubleTap,
     smartScrollToTask,
+    mobileBookingFocus,
     jumpToToday,
     isToday,
     activeMonthKey,

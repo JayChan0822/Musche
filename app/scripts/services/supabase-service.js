@@ -1,3 +1,5 @@
+import { isRetryableCloudError } from './workspace-upload-queue.js';
+
 export function createSupabaseService({
   url,
   key,
@@ -41,8 +43,9 @@ export function createSupabaseService({
       },
       loadUserData: rejectWithConfigError,
       fetchUserDataVersion: rejectWithConfigError,
+      subscribeToUserData: () => () => {},
       saveUserData: rejectWithConfigError,
-      deleteUserData: rejectWithConfigError,
+      resetUserData: rejectWithConfigError,
     };
   }
 
@@ -109,20 +112,54 @@ export function createSupabaseService({
     fetchUserDataVersion(userId) {
       return measured('read-version', (client) => client.from('user_data').select('version').eq('user_id', userId).single());
     },
+    subscribeToUserData(userId, onRevision, onConnected) {
+      let stopped = false;
+      let removeChannel;
+      // The polling path remains active when Realtime cannot connect.
+      void withClient(async (client) => {
+        await client.realtime.setAuth();
+        if (stopped) return;
+        const channel = client.channel(`musche:user-data:${userId}`, { config: { private: true } });
+        removeChannel = () => { void client.removeChannel(channel).catch(() => {}); };
+        channel.on('broadcast', { event: 'revision' }, ({ payload }) => {
+          if (!stopped) onRevision(payload?.version);
+        }).subscribe((status) => {
+          if (!stopped && status === 'SUBSCRIBED') onConnected();
+        });
+      }).catch(() => {});
+      return () => {
+        stopped = true;
+        removeChannel?.();
+      };
+    },
     saveUserData(userId, content, version) {
       return withClient(async (client) => {
         if (Number(content?.schemaVersion) >= 10) {
           let capability;
-          try { capability = await client.rpc('musche_workflow_schema_version'); } catch { capability = null; }
+          try { capability = await client.rpc('musche_workflow_schema_version'); }
+          catch (error) { capability = { error }; }
+          if (isRetryableCloudError(capability?.error)) return capability;
           if (capability?.error || !Number.isFinite(Number(capability?.data)) || Number(capability?.data) < Number(content.schemaVersion)) {
             return { data: null, error: { code: 'MUSCHE_SCHEMA_GUARD_REQUIRED', message: '云端尚未安装 v11 数据保护迁移，已阻止保存以防旧版本覆盖。请部署 supabase/migrations/20260928_workflow_ledger_v11_guard.sql 后重试。' } };
           }
         }
-        return client.from('user_data').upsert({ user_id: userId, content, version }, { onConflict: 'user_id' });
+        const conflict = { data: null, error: { code: 'PT409', message: 'Cloud revision changed. Reload cloud data before saving.' } };
+        const records = client.from('user_data');
+        if (version === 1) {
+          const result = await records.insert({ user_id: userId, content, version });
+          return result.error?.code === '23505' ? conflict : result;
+        }
+        const result = await records.update({ content, version })
+          .eq('user_id', userId).eq('version', version - 1).select('version').maybeSingle();
+        return !result.error && !result.data ? conflict : result;
       });
     },
-    deleteUserData(userId) {
-      return withClient((client) => client.from('user_data').delete().eq('user_id', userId));
+    resetUserData(expectedVersion) {
+      return measured('reset-user-data', async (client) => {
+        const result = await client.rpc('musche_reset_workspace', { expected_version: expectedVersion });
+        if (result.error?.code !== 'PGRST202') return result;
+        return { data: null, error: { code: 'MUSCHE_RESET_MIGRATION_REQUIRED', message: '云端尚未安装工作区重置迁移。' } };
+      });
     },
   };
 }

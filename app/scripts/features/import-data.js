@@ -3,65 +3,14 @@ import { computed, ref, shallowRef } from 'vue';
 export function registerImportDataFeature(context) {
   const { refs, state, utils, actions } = context;
   const getElementById = actions.getElementById || ((id) => document.getElementById(id));
-  const loadImportCsvFeature = actions.loadImportCsvFeature || (async () => {
-    const module = await import('./import-csv.js');
-    return module.registerImportCsvFeature;
-  });
   const loadImportMidiFeature = actions.loadImportMidiFeature || (async () => {
     const module = await import('./import-midi.js');
     return module.registerImportMidiFeature;
   });
 
-  const importCsvFeatureRef = shallowRef(null);
   const importMidiFeatureRef = shallowRef(null);
   const midiGroupExpandedVersion = ref(0);
-  let importCsvFeaturePromise = null;
   let importMidiFeaturePromise = null;
-
-  const getImportCsvFeature = () => {
-    if (!importCsvFeaturePromise) {
-      importCsvFeaturePromise = loadImportCsvFeature().then((registerImportCsvFeature) => {
-        const importCsvFeature = registerImportCsvFeature({
-          refs: {
-            csvSearchQuery: refs.csvSearchQuery,
-            csvImportData: refs.csvImportData,
-            csvImportConfig: refs.csvImportConfig,
-            activeImportTab: refs.activeImportTab,
-            collapsedProjects: refs.collapsedProjects,
-            rawCsvRows: refs.rawCsvRows,
-            csvHeadersMap: refs.csvHeadersMap,
-            showCsvImportModal: refs.showCsvImportModal,
-            itemPool: refs.itemPool,
-            scheduledTasks: refs.scheduledTasks,
-            currentSessionId: refs.currentSessionId,
-          },
-          state: {
-            settings: state.settings,
-          },
-          utils: {
-            formatSecs: utils.formatSecs,
-            parseTime: utils.parseTime,
-            normalizeDate: utils.normalizeDate,
-            getOrchString: utils.getOrchString,
-            getNameById: utils.getNameById,
-            getOrCreateSettingItem: utils.getOrCreateSettingItem,
-            calculateEstTime: utils.calculateEstTime,
-            generateUniqueId: utils.generateUniqueId,
-          },
-          actions: {
-            pushHistory: actions.pushHistory,
-            openAlertModal: actions.openAlertModal,
-            autoUpdateEfficiency: actions.autoUpdateEfficiency,
-            autoResizeSchedules: actions.autoResizeSchedules,
-            getElementById,
-          },
-        });
-        importCsvFeatureRef.value = importCsvFeature;
-        return importCsvFeature;
-      });
-    }
-    return importCsvFeaturePromise;
-  };
 
   const getImportMidiFeature = () => {
     if (!importMidiFeaturePromise) {
@@ -70,6 +19,7 @@ export function registerImportDataFeature(context) {
           refs: {
             settings: state.settings,
             managingProject: refs.managingProject,
+            currentSessionId: refs.currentSessionId,
             showMidiImportModal: refs.showMidiImportModal,
             midiImportData: refs.midiImportData,
             midiBpm: refs.midiBpm,
@@ -110,11 +60,8 @@ export function registerImportDataFeature(context) {
     return importMidiFeaturePromise;
   };
 
-  const withImportCsvFeature = async (callback) => callback(await getImportCsvFeature());
   const withImportMidiFeature = async (callback) => callback(await getImportMidiFeature());
-  const csvComputed = (key, fallback) => computed(() => importCsvFeatureRef.value?.[key]?.value ?? fallback);
   const midiComputed = (key, fallback) => computed(() => importMidiFeatureRef.value?.[key]?.value ?? fallback);
-  const callCsv = (key, ...args) => withImportCsvFeature((feature) => feature[key](...args));
   const callMidi = (key, ...args) => withImportMidiFeature((feature) => feature[key](...args));
 
   const midiGroupExpanded = {
@@ -139,23 +86,6 @@ export function registerImportDataFeature(context) {
   };
 
   return {
-    groupedCsvData: csvComputed('groupedCsvData', []),
-    isAllSelected: csvComputed('isAllSelected', false),
-    toggleProjectCollapse: (...args) => callCsv('toggleProjectCollapse', ...args),
-    toggleAllProjectCollapse: (...args) => callCsv('toggleAllProjectCollapse', ...args),
-    calculateRowStatusText: (...args) => callCsv('calculateRowStatusText', ...args),
-    toggleCsvSelection: (...args) => callCsv('toggleCsvSelection', ...args),
-    isGroupSelected: (...args) => callCsv('isGroupSelected', ...args),
-    toggleGroupSelection: (...args) => callCsv('toggleGroupSelection', ...args),
-    toggleAllRows: (...args) => callCsv('toggleAllRows', ...args),
-    parseCSVLine: (...args) => callCsv('parseCSVLine', ...args),
-    parseCSVRobust: (...args) => callCsv('parseCSVRobust', ...args),
-    triggerCSV: (...args) => callCsv('triggerCSV', ...args),
-    handleCSVImport: (...args) => callCsv('handleCSVImport', ...args),
-    refreshCsvPreview: (...args) => callCsv('refreshCsvPreview', ...args),
-    refreshCsvStatus: (...args) => callCsv('refreshCsvStatus', ...args),
-    confirmCsvImport: (...args) => callCsv('confirmCsvImport', ...args),
-    addDataToPrepared: (...args) => callCsv('addDataToPrepared', ...args),
     availableInstrumentGroups: midiComputed('availableInstrumentGroups', []),
     midiGroupExpanded,
     midiGroupData: midiComputed('midiGroupData', []),

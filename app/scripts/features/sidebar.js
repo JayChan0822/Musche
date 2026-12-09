@@ -1,3 +1,4 @@
+import { computed, ref } from 'vue';
 import { registerSidebarNavigationFeature } from './sidebar-navigation.js';
 import { registerSidebarPreferencesFeature } from './sidebar-preferences.js';
 
@@ -13,10 +14,21 @@ export function registerSidebarFeature(context) {
     },
   });
 
+  const sidebarOpenPreference = sidebarPreferencesFeature.isSidebarOpen;
+  // A manual toggle at compact widths lasts until the window leaves that mode.
+  const compactSidebarOpen = ref(null);
+  const isSidebarOpen = computed({
+    get: () => compactSidebarOpen.value ?? sidebarOpenPreference.value,
+    set: (open) => {
+      if (compactSidebarOpen.value === null) sidebarOpenPreference.value = open;
+      else compactSidebarOpen.value = open;
+    },
+  });
+
   const sidebarNavigationFeature = registerSidebarNavigationFeature({
     refs: {
       isMobile: refs.isMobile,
-      isSidebarOpen: sidebarPreferencesFeature.isSidebarOpen,
+      isSidebarOpen,
       sidebarTab: refs.sidebarTab,
     },
     actions: {
@@ -25,7 +37,9 @@ export function registerSidebarFeature(context) {
   });
 
   return {
-    isSidebarOpen: sidebarPreferencesFeature.isSidebarOpen,
+    isSidebarOpen,
+    sidebarOpenPreference,
+    setSidebarCompact: (compact) => { compactSidebarOpen.value = compact ? false : null; },
     sidebarTransitionName: sidebarNavigationFeature.sidebarTransitionName,
     sidebarScrollRef: sidebarNavigationFeature.sidebarScrollRef,
     toggleSidebar: sidebarNavigationFeature.toggleSidebar,

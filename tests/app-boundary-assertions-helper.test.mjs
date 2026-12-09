@@ -235,17 +235,17 @@ test('modularization smoke reuses shared standalone and mobile component fixture
 test('modularization smoke reuses shared import metadata and task modal fixtures', () => {
   assert.match(
     modularizationSmokeSource,
-    /import \{(?=[\s\S]*\bappMidiCsvImportModalsShellComponentPath\b)(?=[\s\S]*\bappMetadataInfoModalComponents\b)(?=[\s\S]*\bappEditModalComponent\b)[\s\S]*\} from '\.\/helpers\/app-boundary-assertions\.mjs';/,
+    /import \{(?=[\s\S]*\bappMidiModalsShellComponentPath\b)(?=[\s\S]*\bappMetadataInfoModalComponents\b)(?=[\s\S]*\bappEditModalComponent\b)[\s\S]*\} from '\.\/helpers\/app-boundary-assertions\.mjs';/,
     'modularization smoke should import import, metadata, and task modal fixtures from the shared helper',
   );
   assert.doesNotMatch(
     modularizationSmokeSource,
-    /const\s+appMidiCsvImportModalsShellComponentPath\s*=\s*resolveFixturePath\(/,
+    /const\s+appMidiModalsShellComponentPath\s*=\s*resolveFixturePath\(/,
     'modularization smoke should not keep local import modal fixture paths',
   );
   assert.doesNotMatch(
     modularizationSmokeSource,
-    /const\s+appMidiCsvImportModalsShellComponent\s*=\s*readOptionalFixture\(/,
+    /const\s+appMidiModalsShellComponent\s*=\s*readOptionalFixture\(/,
     'modularization smoke should not keep local import modal fixture reads',
   );
 });

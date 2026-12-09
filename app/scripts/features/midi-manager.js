@@ -1,4 +1,9 @@
 import { computed, nextTick, reactive, watch } from 'vue';
+import { getItemSplitParentIds, peekItemSplitState, setItemSplitState } from '../utils/split-state.js';
+import { getScheduleStage, viewFromStage } from '../utils/workflow.js';
+import { scheduleSessionId } from '../utils/schedule-context.js';
+
+const partKey = name => String(name || '').trim().toLowerCase();
 
 export function registerMidiManagerFeature(context) {
   const { refs, state, utils, actions } = context;
@@ -136,47 +141,67 @@ export function registerMidiManagerFeature(context) {
   };
 
   const updateMidiDuration = (instId, subIndex, newVal) => {
-    if (!managingProject.value) return;
+    const project = managingProject.value;
+    if (!project?.midiData || (settings.projects && !settings.projects.includes(project))) return;
 
-    const projectId = managingProject.value.id;
-    const data = managingProject.value.midiData[instId];
-    const updatedDuration = newVal;
+    const data = project.midiData[instId];
+    const instrumentName = getNameById(instId, 'instrument');
+    let name = instrumentName;
 
     if (Array.isArray(data)) {
-      if (data[subIndex]) {
-        data[subIndex].duration = newVal;
-      }
+      const part = data[subIndex];
+      if (!part) return;
+      name = part.name;
+      part.duration = newVal;
     } else if (newVal) {
-      managingProject.value.midiData[instId] = newVal;
+      project.midiData[instId] = newVal;
     } else {
-      delete managingProject.value.midiData[instId];
+      delete project.midiData[instId];
+    }
+
+    const key = partKey(name);
+    if (!newVal || !key || (Array.isArray(data) && data.filter(part => partKey(part.name) === key).length > 1)) {
+      pushHistory();
       return;
     }
 
-    const relatedTasks = itemPool.value.filter((task) =>
-      (task.sessionId || 'S_DEFAULT') === currentSessionId.value &&
-      task.projectId === projectId &&
-      task.instrumentId === instId,
-    );
-    const targetTask = relatedTasks[subIndex];
-
-    if (targetTask) {
-      targetTask.musicDuration = updatedDuration;
-
-      const currentRatio = targetTask.ratio || 20;
-      const newEst = calculateEstTime(updatedDuration, currentRatio);
-      targetTask.estDuration = newEst;
-
-      scheduledTasks.value.forEach((schedule) => {
-        if (schedule.templateId === targetTask.id) {
-          schedule.musicDuration = updatedDuration;
-          schedule.estDuration = newEst;
-        }
-      });
-
-
+    const sessionId = currentSessionId.value || 'S_DEFAULT';
+    const sessionItems = itemPool.value.filter(item => scheduleSessionId(item) === sessionId);
+    const splitIds = new Set();
+    for (const item of sessionItems) {
+      const parents = getItemSplitParentIds(item);
+      if (parents.length) splitIds.add(item.id);
+      parents.forEach(id => splitIds.add(id));
     }
 
+    const updatedTasks = new Map();
+    for (const task of sessionItems) {
+      if (task.projectId !== project.id || task.instrumentId !== instId || splitIds.has(task.id)) continue;
+      const source = task.midiSource;
+      const sourceName = source?.projectId === project.id && source.instrumentId === instId
+        ? source.partName : task.partName || task.name || instrumentName;
+      if (partKey(sourceName) !== key) continue;
+
+      for (const view of ['musician', 'project']) {
+        if (!peekItemSplitState(task, view).active) continue;
+        const estDuration = calculateEstTime(newVal, task.ratios?.[view] || task.ratio || 20);
+        setItemSplitState(task, view, { musicDuration: newVal, estDuration });
+      }
+      task.musicDuration = newVal;
+      task.estDuration = peekItemSplitState(task, 'musician').estDuration || peekItemSplitState(task, 'project').estDuration;
+      if (task.sharedMusicDuration != null) task.sharedMusicDuration = newVal;
+      updatedTasks.set(task.id, task);
+    }
+
+    for (const schedule of scheduledTasks.value) {
+      if (scheduleSessionId(schedule) !== sessionId) continue;
+      const task = updatedTasks.get(schedule.templateId);
+      if (!task) continue;
+      const part = peekItemSplitState(task, viewFromStage(getScheduleStage(schedule)));
+      if (!part.active) continue;
+      schedule.musicDuration = part.musicDuration;
+      schedule.estDuration = part.estDuration;
+    }
     pushHistory();
   };
 
@@ -422,6 +447,8 @@ export function registerMidiManagerFeature(context) {
   const autoFillMidiDuration = () => {
     const newPid = newItem.projectId;
     const newIid = newItem.instrumentId;
+    newItem._midiSource = null;
+    newItem._autoSuggestedName = null;
 
     if (!newPid || !newIid) return;
 
@@ -459,6 +486,7 @@ export function registerMidiManagerFeature(context) {
 
     const targetData = midiList[targetIndex];
     newItem.musicDuration = targetData.duration;
+    if (targetData.name) newItem._midiSource = { projectId: newPid, instrumentId: newIid, partName: targetData.name };
 
     const baseInstName = getNameById(newIid, 'instrument');
     if (targetData.name && targetData.name !== baseInstName) {

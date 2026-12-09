@@ -1,4 +1,4 @@
-import { getPartAllocation } from '../utils/workflow-ledger.js';
+import { hasStableScheduleLinks, isWorkPartAllocatedTo } from '../utils/stable-schedule.js';
 import { getScheduleStage, getAssigneeId, UNASSIGNED_ID, viewFromStage } from '../utils/workflow.js';
 import { scheduleContext, itemMatchesSchedule } from '../utils/schedule-context.js';
 import { peekItemSplitState } from '../utils/split-state.js';
@@ -158,8 +158,8 @@ export function registerSearchFeature(context) {
 
       if (task.isCalendarEvent) return false;
       let subItems = [];
-      if (settings.workflow?.version === 11) {
-        subItems = itemPool.value.filter((item) => getPartAllocation(settings, item, getScheduleStage(task))?.scheduleId === task.scheduleId);
+      if (hasStableScheduleLinks(settings)) {
+        subItems = itemPool.value.filter(item => isWorkPartAllocatedTo(settings, item, task));
       } else if (task.templateId) {
         const exactItem = itemPool.value.find((item) => item.id === task.templateId);
         if (exactItem) subItems.push(exactItem);

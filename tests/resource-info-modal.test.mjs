@@ -49,9 +49,13 @@ test('history search, scope and status filters use the shared reactive data', as
   state.query.value = 'erhu'; assert.equal(state.historyRows.value.length, 1);
   state.status.value = 'pending'; assert.equal(state.historyRows.value.length, 0);
   state.status.value = 'all'; state.query.value = '';
+  ctx.settings.sessions.push({ id: 'OTHER', name: 'Session B' });
   ctx.itemPool.push({ ...ctx.itemPool[0], id: 'T2', sessionId: 'OTHER' });
   assert.equal(state.data.value.summary.trackCount, 2);
   state.scope.value = 'current'; assert.equal(state.data.value.summary.trackCount, 1);
+  state.scope.value = 'all';
+  ctx.settings.sessions.pop();
+  assert.equal(state.data.value.summary.trackCount, 1);
 });
 
 test('breakdown and history tabs render names, durations, dates and sample counts', async () => {

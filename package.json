@@ -9,8 +9,13 @@
     "verify:supabase-keepalive": "node --test tests/supabase-keepalive.test.mjs",
     "test": "npm run verify:modularization && npm run verify:split-state && node --test tests/*.test.mjs",
     "test:e2e": "playwright test",
+    "test:data-consistency": "node --test tests/midi-import-consistency.test.mjs tests/import-midi-confirm.test.mjs tests/data-portability-behavior.test.mjs tests/workflow-migration.test.mjs tests/auth-sync-restore.test.mjs tests/supabase-service.test.mjs",
+    "test:workflow-consistency": "node --test tests/schedule-drag-drop.test.mjs tests/precise-schedule-move.test.mjs tests/midi-manager-consistency.test.mjs tests/task-editor-workflow.test.mjs tests/pool-reassignment.test.mjs tests/quick-add-task.test.mjs tests/history-behavior.test.mjs tests/data-portability-behavior.test.mjs",
+    "test:workspace-architecture": "node --test tests/workspace-architecture.test.mjs tests/stable-schedule-links.test.mjs tests/quick-add-task.test.mjs tests/auth-sync-restore.test.mjs tests/workflow-migration.test.mjs",
+    "test:supabase-staging": "node --test supabase/tests/workspace-staging.mjs",
     "dev": "vite",
     "build": "vite build",
+    "build:desktop": "tauri build --bundles app --ci",
     "preview": "vite preview"
   },
   "repository": {
@@ -29,6 +34,7 @@
     "@supabase/supabase-js": "^2.105.4",
     "cropperjs": "^2.1.1",
     "driver.js": "^1.4.0",
+    "fflate": "0.3.11",
     "jzz": "^1.9.6",
     "jzz-midi-smf": "^1.9.9",
     "vue": "^3.5.34",
@@ -36,6 +42,7 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.60.0",
+    "@tauri-apps/cli": "2.13.0",
     "autoprefixer": "^10.5.0",
     "postcss": "^8.5.14",
     "tailwindcss": "^3.4.17",

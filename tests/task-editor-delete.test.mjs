@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { registerTaskEditorFeature } from '../app/scripts/features/task-editor.js';
+import { registerScheduleDeletionFeature } from '../app/scripts/features/schedule-deletion.js';
 
 function createEditorHarness({ scheduleId = 501, templateId = 'POOL_1' } = {}) {
   const scheduledTask = {
@@ -12,7 +13,7 @@ function createEditorHarness({ scheduleId = 501, templateId = 'POOL_1' } = {}) {
     instrumentId: 'I1',
   };
   const refs = {
-    itemPool: { value: templateId ? [{ id: templateId, musicianId: 'M1' }] : [] },
+    itemPool: { value: templateId ? [{ id: templateId, musicianId: 'M1', records: { musician: { recStart: '10:00' } } }] : [] },
     scheduledTasks: { value: [scheduledTask] },
     editingItem: { value: {} },
     editingSource: { value: '' },
@@ -20,11 +21,13 @@ function createEditorHarness({ scheduleId = 501, templateId = 'POOL_1' } = {}) {
     sidebarTab: { value: 'musician' },
     trackListData: { value: { viewType: 'musician' } },
   };
-  const clearedPoolRecords = [];
   let historyCount = 0;
+  const state = { settings: {} };
+  const { removeBooking } = registerScheduleDeletionFeature({ refs, state, actions: { pushHistory: () => { historyCount += 1; } } });
 
   const feature = registerTaskEditorFeature({
     refs,
+    state,
     split: {
       ensureItemSplitViews: () => {},
       normalizeSplitViewType: (viewType) => viewType || 'musician',
@@ -45,8 +48,7 @@ function createEditorHarness({ scheduleId = 501, templateId = 'POOL_1' } = {}) {
     actions: {
       checkCanDeleteSplit: () => true,
       restoreSplitTime: () => true,
-      clearPoolRecord: (id) => clearedPoolRecords.push(id),
-      clearAggregateRecords: () => {},
+      removeBooking,
       cleanupEmptySchedules: () => {},
       openAlertModal: () => {},
       autoUpdateEfficiency: () => {},
@@ -58,30 +60,29 @@ function createEditorHarness({ scheduleId = 501, templateId = 'POOL_1' } = {}) {
     feature,
     refs,
     scheduledTask,
-    clearedPoolRecords,
     get historyCount() { return historyCount; },
   };
 }
 
-test('deleting a scheduled edit item clears template records', async () => {
+test('deleting a scheduled edit item keeps the execution history', async () => {
   const harness = createEditorHarness({ scheduleId: 501, templateId: 'POOL_1' });
 
   harness.feature.openEditModal(harness.scheduledTask, 'schedule');
   await harness.feature.deleteEditingItem();
 
-  assert.deepEqual(harness.clearedPoolRecords, ['POOL_1']);
+  assert.equal(harness.refs.itemPool.value[0].records.musician.recStart, '10:00');
   assert.deepEqual(harness.refs.scheduledTasks.value, []);
   assert.equal(harness.refs.showEditor.value, false);
   assert.equal(harness.historyCount, 1);
 });
 
-test('deleting an imported schedule id clears template records', async () => {
+test('deleting an imported schedule id keeps the execution history', async () => {
   const harness = createEditorHarness({ scheduleId: 'SCHED_IMPORTED', templateId: 'POOL_IMPORTED' });
 
   harness.feature.openEditModal(harness.scheduledTask, 'schedule');
   await harness.feature.deleteEditingItem();
 
-  assert.deepEqual(harness.clearedPoolRecords, ['POOL_IMPORTED']);
+  assert.equal(harness.refs.itemPool.value[0].records.musician.recStart, '10:00');
   assert.deepEqual(harness.refs.scheduledTasks.value, []);
   assert.equal(harness.refs.showEditor.value, false);
   assert.equal(harness.historyCount, 1);

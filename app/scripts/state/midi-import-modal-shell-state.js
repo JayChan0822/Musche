@@ -24,7 +24,6 @@ export const createMidiImportModalShellState = defineShellState('createMidiImpor
         'helpers.getSmartName',
         'helpers.openImportMenu',
         'helpers.closeImportMenu',
-        'helpers.toggleGroupSelection',
         'helpers.toggleMidiGroupExpand',
         'helpers.confirmMidiImport',
         'helpers.selectImportNewInst',

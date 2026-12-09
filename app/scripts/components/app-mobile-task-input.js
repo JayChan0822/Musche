@@ -1,5 +1,8 @@
+import { AppGroupedOptions } from './app-grouped-options.js';
+
 export const AppMobileTaskInput = {
   name: 'AppMobileTaskInput',
+  components: { AppGroupedOptions },
   props: {
     ctx: {
       type: Object,
@@ -32,53 +35,10 @@ export const AppMobileTaskInput = {
                        :class="{'rotate-180': activeDropdown === 'project'}"></i>
                 </button>
                 <div v-if="activeDropdown === 'project'" class="custom-dropdown-menu">
-                    <div class="sticky top-0 bg-white/10 dark:bg-black/10 backdrop-blur-sm p-2 border-b border-black/5 dark:border-white/5 z-20">
-                        <input v-model="dropdownSearch" placeholder="搜索项目..."
-                               class="w-full bg-transparent text-base px-2 py-1 outline-none placeholder:text-black/30 dark:placeholder:text-white/30"
-                               @click.stop></div>
-
-                    <div class="max-h-[35vh] overflow-y-auto">
-                        <div v-for="group in getGroupedOptions(filteredOptions)" :key="group.name">
-
-                            <div class="sticky top-0 z-10 w-full px-4 py-2 text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 bg-gray-50/95 dark:bg-[#2c2c2e]/95 backdrop-blur-md border-y border-black/5 dark:border-white/10 shadow-sm flex justify-between items-center cursor-pointer select-none"
-                                 @click.stop="toggleDropdownGroup(group.name)">
-                                <span>{{ group.name }}</span>
-
-                                <i class="fa-solid fa-chevron-right text-[10px] opacity-50 transition-transform duration-200"
-                                   :class="{'rotate-90': dropdownExpandedGroups.has(group.name) || dropdownSearch}"></i>
-                            </div>
-
-                            <div v-show="dropdownExpandedGroups.has(group.name) || dropdownSearch">
-
-                                <div v-if="activeDropdown !== 'musician'" v-for="item in group.items" :key="item.id"
-                                     @click="selectOption(activeDropdown === 'project' ? 'project' : 'instrument', item)"
-                                     class="px-4 py-3 text-base border-b border-black/5 dark:border-white/5 active:bg-black/5 flex items-center gap-3">
-
-                                    <div class="w-3 h-3 rounded-full shrink-0"
-                                         :style="{backgroundColor: item.color ? item.color : (activeDropdown === 'project' ? '#eab308' : '#3b82f6')}">
-                                    </div>
-
-                                    {{ item.name }}
-                                </div>
-
-                                <div v-if="activeDropdown === 'musician'" v-for="m in group.items" :key="m.id"
-                                     @click="selectOption('musician', m)"
-                                     class="px-4 py-3 text-base border-b border-black/5 dark:border-white/5 active:bg-black/5 flex justify-between items-center">
-
-                                    <div class="flex items-center gap-3">
-                                        <div class="w-3 h-3 rounded-full shrink-0"
-                                             :style="{backgroundColor: m.color || '#a855f7'}">
-                                        </div>
-                                        <span>{{ m.name }}</span>
-                                    </div>
-
-                                </div>
-
-                            </div>
-                        </div>
-                        <div v-if="filteredOptions.length===0" class="p-8 text-center opacity-40 text-sm">无结果
-                        </div>
-                    </div>
+                    <app-grouped-options v-model:search="dropdownSearch" placeholder="搜索项目..."
+                                         :groups="getGroupedOptions(filteredOptions)" :expanded-groups="dropdownExpandedGroups"
+                                         fallback-color="#eab308" @toggle-group="toggleDropdownGroup"
+                                         @select="item => selectOption('project', item)" />
                     <button @click.stop="openQuickAdd('project', dropdownSearch)"
                             class="w-full py-3 text-sm font-bold text-[#007aff] bg-black/5 dark:bg-white/5 hover:bg-[#007aff] hover:text-white transition flex items-center justify-center gap-2 border-t border-black/5 dark:border-white/5 sticky bottom-0 backdrop-blur-md">
                         <i class="fa-solid fa-plus"></i> 新建项目
@@ -102,53 +62,10 @@ export const AppMobileTaskInput = {
                        :class="{'rotate-180': activeDropdown === 'instrument'}"></i>
                 </button>
                 <div v-if="activeDropdown === 'instrument'" class="custom-dropdown-menu">
-                    <div class="sticky top-0 bg-white/10 dark:bg-black/10 backdrop-blur-sm p-2 border-b border-black/5 dark:border-white/5 z-20">
-                        <input v-model="dropdownSearch" placeholder="搜索乐器..."
-                               class="w-full bg-transparent text-base px-2 py-1 outline-none placeholder:text-black/30 dark:placeholder:text-white/30"
-                               @click.stop></div>
-
-                    <div class="max-h-[35vh] overflow-y-auto">
-                        <div v-for="group in getGroupedOptions(filteredOptions)" :key="group.name">
-
-                            <div class="sticky top-0 z-10 w-full px-4 py-2 text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 bg-gray-50/95 dark:bg-[#2c2c2e]/95 backdrop-blur-md border-y border-black/5 dark:border-white/10 shadow-sm flex justify-between items-center cursor-pointer select-none"
-                                 @click.stop="toggleDropdownGroup(group.name)">
-                                <span>{{ group.name }}</span>
-
-                                <i class="fa-solid fa-chevron-right text-[10px] opacity-50 transition-transform duration-200"
-                                   :class="{'rotate-90': dropdownExpandedGroups.has(group.name) || dropdownSearch}"></i>
-                            </div>
-
-                            <div v-show="dropdownExpandedGroups.has(group.name) || dropdownSearch">
-
-                                <div v-if="activeDropdown !== 'musician'" v-for="item in group.items" :key="item.id"
-                                     @click="selectOption(activeDropdown === 'project' ? 'project' : 'instrument', item)"
-                                     class="px-4 py-3 text-base border-b border-black/5 dark:border-white/5 active:bg-black/5 flex items-center gap-3">
-
-                                    <div class="w-3 h-3 rounded-full shrink-0"
-                                         :style="{backgroundColor: item.color ? item.color : (activeDropdown === 'project' ? '#eab308' : '#3b82f6')}">
-                                    </div>
-
-                                    {{ item.name }}
-                                </div>
-
-                                <div v-if="activeDropdown === 'musician'" v-for="m in group.items" :key="m.id"
-                                     @click="selectOption('musician', m)"
-                                     class="px-4 py-3 text-base border-b border-black/5 dark:border-white/5 active:bg-black/5 flex justify-between items-center">
-
-                                    <div class="flex items-center gap-3">
-                                        <div class="w-3 h-3 rounded-full shrink-0"
-                                             :style="{backgroundColor: m.color || '#a855f7'}">
-                                        </div>
-                                        <span>{{ m.name }}</span>
-                                    </div>
-
-                                </div>
-
-                            </div>
-                        </div>
-                        <div v-if="filteredOptions.length===0" class="p-8 text-center opacity-40 text-sm">无结果
-                        </div>
-                    </div>
+                    <app-grouped-options v-model:search="dropdownSearch" placeholder="搜索乐器..."
+                                         :groups="getGroupedOptions(filteredOptions)" :expanded-groups="dropdownExpandedGroups"
+                                         fallback-color="#3b82f6" @toggle-group="toggleDropdownGroup"
+                                         @select="item => selectOption('instrument', item)" />
                     <button @click.stop="openQuickAdd('instrument', dropdownSearch)"
                             class="w-full py-3 text-sm font-bold text-[#007aff] bg-black/5 dark:bg-white/5 hover:bg-[#007aff] hover:text-white transition flex items-center justify-center gap-2 border-t border-black/5 dark:border-white/5 sticky bottom-0 backdrop-blur-md">
                         <i class="fa-solid fa-plus"></i> 新建乐器
@@ -173,53 +90,10 @@ export const AppMobileTaskInput = {
                 </button>
                 <div v-if="activeDropdown === 'musician'" class="custom-dropdown-menu">
                     <button @click="selectOption('musician', {id: ''})" class="w-full px-4 py-2 text-left text-sm text-gray-500">暂不分配</button>
-                    <div class="sticky top-0 bg-white/10 dark:bg-black/10 backdrop-blur-sm p-2 border-b border-black/5 dark:border-white/5 z-20">
-                        <input v-model="dropdownSearch" placeholder="搜索人员..."
-                               class="w-full bg-transparent text-base px-2 py-1 outline-none placeholder:text-black/30 dark:placeholder:text-white/30"
-                               @click.stop></div>
-
-                    <div class="max-h-[35vh] overflow-y-auto">
-                        <div v-for="group in getGroupedOptions(filteredOptions)" :key="group.name">
-
-                            <div class="sticky top-0 z-10 w-full px-4 py-2 text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 bg-gray-50/95 dark:bg-[#2c2c2e]/95 backdrop-blur-md border-y border-black/5 dark:border-white/10 shadow-sm flex justify-between items-center cursor-pointer select-none"
-                                 @click.stop="toggleDropdownGroup(group.name)">
-                                <span>{{ group.name }}</span>
-
-                                <i class="fa-solid fa-chevron-right text-[10px] opacity-50 transition-transform duration-200"
-                                   :class="{'rotate-90': dropdownExpandedGroups.has(group.name) || dropdownSearch}"></i>
-                            </div>
-
-                            <div v-show="dropdownExpandedGroups.has(group.name) || dropdownSearch">
-
-                                <div v-if="activeDropdown !== 'musician'" v-for="item in group.items" :key="item.id"
-                                     @click="selectOption(activeDropdown === 'project' ? 'project' : 'instrument', item)"
-                                     class="px-4 py-3 text-base border-b border-black/5 dark:border-white/5 active:bg-black/5 flex items-center gap-3">
-
-                                    <div class="w-3 h-3 rounded-full shrink-0"
-                                         :style="{backgroundColor: item.color ? item.color : (activeDropdown === 'project' ? '#eab308' : '#3b82f6')}">
-                                    </div>
-
-                                    {{ item.name }}
-                                </div>
-
-                                <div v-if="activeDropdown === 'musician'" v-for="m in group.items" :key="m.id"
-                                     @click="selectOption('musician', m)"
-                                     class="px-4 py-3 text-base border-b border-black/5 dark:border-white/5 active:bg-black/5 flex justify-between items-center">
-
-                                    <div class="flex items-center gap-3">
-                                        <div class="w-3 h-3 rounded-full shrink-0"
-                                             :style="{backgroundColor: m.color || '#a855f7'}">
-                                        </div>
-                                        <span>{{ m.name }}</span>
-                                    </div>
-
-                                </div>
-
-                            </div>
-                        </div>
-                        <div v-if="filteredOptions.length===0" class="p-8 text-center opacity-40 text-sm">无结果
-                        </div>
-                    </div>
+                    <app-grouped-options v-model:search="dropdownSearch" placeholder="搜索人员..."
+                                         :groups="getGroupedOptions(filteredOptions)" :expanded-groups="dropdownExpandedGroups"
+                                         fallback-color="#a855f7" @toggle-group="toggleDropdownGroup"
+                                         @select="item => selectOption('musician', item)" />
                     <button @click.stop="openQuickAdd('musician', dropdownSearch)"
                             class="w-full py-3 text-sm font-bold text-[#007aff] bg-black/5 dark:bg-white/5 hover:bg-[#007aff] hover:text-white transition flex items-center justify-center gap-2 border-t border-black/5 dark:border-white/5 sticky bottom-0 backdrop-blur-md">
                         <i class="fa-solid fa-plus"></i> 新建演奏员
@@ -244,53 +118,10 @@ export const AppMobileTaskInput = {
                 </button>
                 <div v-if="activeDropdown === 'editor'" class="custom-dropdown-menu">
                     <button @click="selectOption('editor', {id: ''})" class="w-full px-4 py-2 text-left text-sm text-gray-500">暂不分配</button>
-                    <div class="sticky top-0 bg-white/10 dark:bg-black/10 backdrop-blur-sm p-2 border-b border-black/5 dark:border-white/5 z-20">
-                        <input v-model="dropdownSearch" placeholder="搜索人员..."
-                               class="w-full bg-transparent text-base px-2 py-1 outline-none placeholder:text-black/30 dark:placeholder:text-white/30"
-                               @click.stop></div>
-
-                    <div class="max-h-[35vh] overflow-y-auto">
-                        <div v-for="group in getGroupedOptions(filteredOptions)" :key="group.name">
-
-                            <div class="sticky top-0 z-10 w-full px-4 py-2 text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 bg-gray-50/95 dark:bg-[#2c2c2e]/95 backdrop-blur-md border-y border-black/5 dark:border-white/10 shadow-sm flex justify-between items-center cursor-pointer select-none"
-                                 @click.stop="toggleDropdownGroup(group.name)">
-                                <span>{{ group.name }}</span>
-
-                                <i class="fa-solid fa-chevron-right text-[10px] opacity-50 transition-transform duration-200"
-                                   :class="{'rotate-90': dropdownExpandedGroups.has(group.name) || dropdownSearch}"></i>
-                            </div>
-
-                            <div v-show="dropdownExpandedGroups.has(group.name) || dropdownSearch">
-
-                                <div v-if="activeDropdown !== 'editor'" v-for="item in group.items" :key="item.id"
-                                     @click="selectOption(activeDropdown === 'project' ? 'project' : 'instrument', item)"
-                                     class="px-4 py-3 text-base border-b border-black/5 dark:border-white/5 active:bg-black/5 flex items-center gap-3">
-
-                                    <div class="w-3 h-3 rounded-full shrink-0"
-                                         :style="{backgroundColor: item.color ? item.color : (activeDropdown === 'project' ? '#eab308' : '#3b82f6')}">
-                                    </div>
-
-                                    {{ item.name }}
-                                </div>
-
-                                <div v-if="activeDropdown === 'editor'" v-for="m in group.items" :key="m.id"
-                                     @click="selectOption('editor', m)"
-                                     class="px-4 py-3 text-base border-b border-black/5 dark:border-white/5 active:bg-black/5 flex justify-between items-center">
-
-                                    <div class="flex items-center gap-3">
-                                        <div class="w-3 h-3 rounded-full shrink-0"
-                                             :style="{backgroundColor: m.color || '#a855f7'}">
-                                        </div>
-                                        <span>{{ m.name }}</span>
-                                    </div>
-
-                                </div>
-
-                            </div>
-                        </div>
-                        <div v-if="filteredOptions.length===0" class="p-8 text-center opacity-40 text-sm">无结果
-                        </div>
-                    </div>
+                    <app-grouped-options v-model:search="dropdownSearch" placeholder="搜索人员..."
+                                         :groups="getGroupedOptions(filteredOptions)" :expanded-groups="dropdownExpandedGroups"
+                                         fallback-color="#a855f7" @toggle-group="toggleDropdownGroup"
+                                         @select="item => selectOption('editor', item)" />
                     <button @click.stop="openQuickAdd('editor', dropdownSearch)"
                             class="w-full py-3 text-sm font-bold text-[#007aff] bg-black/5 dark:bg-white/5 hover:bg-[#007aff] hover:text-white transition flex items-center justify-center gap-2 border-t border-black/5 dark:border-white/5 sticky bottom-0 backdrop-blur-md">
                         <i class="fa-solid fa-plus"></i> 新建剪辑员
@@ -309,11 +140,16 @@ export const AppMobileTaskInput = {
                             class="w-full h-full bg-transparent text-center font-mono text-3xl font-bold outline-none text-[#8e8e93] tracking-widest placeholder:text-gray-300"
                             :class="isMobile ? 'cursor-pointer' : 'cursor-text'">
                 </div>
-                <button @click="addItemToPool()"
-                        class="w-20 h-[64px] bg-[#007aff] hover:bg-[#0062cc] text-white rounded-2xl shadow-lg shadow-blue-500/30 flex items-center justify-center active:scale-95 transition">
+                <button type="button" aria-label="添加任务"
+                        :disabled="hasExistingQuickAddTask"
+                        :aria-describedby="hasExistingQuickAddTask ? 'quick-add-existing-task' : null"
+                        @click="addItemToPool()"
+                        class="w-20 h-[64px] bg-[#007aff] enabled:hover:bg-[#0062cc] text-white rounded-2xl shadow-lg shadow-blue-500/30 flex items-center justify-center enabled:active:scale-95 transition disabled:opacity-40 disabled:shadow-none disabled:cursor-not-allowed">
                     <i class="fa-solid fa-plus text-3xl"></i>
                 </button>
             </div>
+            <p v-if="hasExistingQuickAddTask" id="quick-add-existing-task" role="status"
+               class="text-center text-sm text-amber-800 dark:text-amber-300">已创建任务</p>
         </div>
 
         <button @click="showMobileTaskInput=false"

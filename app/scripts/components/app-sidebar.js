@@ -1,7 +1,12 @@
+import { computed, toRefs } from 'vue';
 import { AppRatioComparison } from './app-ratio-comparison.js';
+import { playPressFeedback } from '../utils/press-feedback.js';
+import { getTaskStatusColor } from '../utils/task-status-color.js';
+
+import { AppSidebarFilter } from './app-sidebar-filter.js';
 
 export const AppSidebar = {
-  components: { AppRatioComparison },
+  components: { AppRatioComparison, AppSidebarFilter },
   name: 'AppSidebar',
   props: {
     ctx: {
@@ -10,22 +15,45 @@ export const AppSidebar = {
     },
   },
   setup(props) {
-    return props.ctx;
+    let lastPoolTap = null;
+    const openPoolEditor = (item) => {
+      lastPoolTap = null;
+      props.ctx.openEditModal(item, 'pool');
+    };
+    const activatePoolItem = (event, item) => {
+      if (props.ctx.isMobile) {
+        const { currentTarget, timeStamp } = event;
+        if (lastPoolTap?.element === currentTarget && timeStamp - lastPoolTap.time < 300) {
+          openPoolEditor(item);
+          return;
+        }
+        lastPoolTap = { element: currentTarget, time: timeStamp };
+      }
+      props.ctx.selectTask(item.id, 'pool', event);
+    };
+    const activateStatCard = (event, stat) => {
+      lastPoolTap = null;
+      props.ctx.handleStatCardClick(stat);
+      playPressFeedback(event.currentTarget);
+    };
+    const draggingFromSidebar = computed(() => props.ctx.isMobile && props.ctx.dragElClone &&
+      ['aggregate', 'pool'].includes(props.ctx.dragSourceType));
+    return { ...toRefs(props.ctx), activateStatCard, activatePoolItem, openPoolEditor, getTaskStatusColor, draggingFromSidebar };
   },
   template: `
             <aside id="sidebar"
-                   v-show="!isMobile || mobileTab==='pool' || (isMobile && dragElClone && dragSourceType === 'pool')"
+                   v-show="!isMobile || mobileTab==='pool' || draggingFromSidebar"
 
                    :style="{
                            width: isMobile ? '100%' : (isSidebarOpen ? sidebarWidth + 'px' : '0px'),
-                           opacity: (isMobile || isSidebarOpen) ? 1 : 0
+                           opacity: !draggingFromSidebar && (isMobile || isSidebarOpen) ? 1 : 0
                        }"
 
                    class="glass-sidebar shrink-0 flex flex-col relative z-20"
 
                    :class="[
                            isMobile ? 'w-full absolute inset-0 bg-white dark:bg-[#1e1e1e] transition-none' : 'min-w-0 sidebar-motion',
-                           (isMobile && dragElClone && dragSourceType === 'pool') ? 'z-[-1] opacity-0' : 'z-40',
+                           draggingFromSidebar ? 'pointer-events-none' : 'z-40',
                            !isSidebarOpen && !isMobile ? 'border-none overflow-hidden' : ''
                        ]"
                    @dragover.prevent @dragenter="dragEnterPool" @dragleave="dragLeavePool" @drop="dropToPool"
@@ -85,23 +113,34 @@ export const AppSidebar = {
                 <div class="flex-1 overflow-y-auto relative overflow-x-hidden"
                      :ref="(el) => { sidebarScrollRef = el; }">
 
+                    <app-sidebar-filter class="mx-3 mt-3" :filters="sidebarFilters" :sidebar-tab="sidebarTab"
+                                        :open="activeDropdown === 'sidebar-status-filter'"
+                                        @update:open="activeDropdown = $event ? 'sidebar-status-filter' : null">
+                        <button @click="toggleSort('name')"
+                                class="text-[10px] uppercase font-bold tracking-wider opacity-50 hover:opacity-100 transition flex items-center gap-1">
+                            Name <i aria-hidden="true" class="fa-solid" :class="getSortIcon('name')" v-show="sortField==='name'"></i>
+                        </button>
+                        <button @click="toggleSort('status')"
+                                class="text-[10px] uppercase font-bold tracking-wider opacity-50 hover:opacity-100 transition flex items-center gap-1">
+                            Status <i aria-hidden="true" class="fa-solid" :class="getSortIcon('status')" v-show="sortField==='status'"></i>
+                        </button>
+                        <button @click="toggleSort('duration')"
+                                class="text-[10px] uppercase font-bold tracking-wider opacity-50 hover:opacity-100 transition flex items-center gap-1">
+                            Time <i aria-hidden="true" class="fa-solid" :class="getSortIcon('duration')"
+                                    v-show="sortField==='duration'"></i>
+                        </button>
+                    </app-sidebar-filter>
+
                     <Transition :name="sidebarTransitionName">
 
-                        <div :key="sidebarTab" class="w-full min-h-full p-3 pb-24">
+                        <div :key="sidebarTab" class="w-full min-h-full px-3 pb-24">
 
-                            <div class="flex justify-end gap-3 mb-2 px-1">
-                                <button @click="toggleSort('name')"
-                                        class="text-[10px] uppercase font-bold tracking-wider opacity-50 hover:opacity-100 transition flex items-center gap-1">
-                                    Name <i class="fa-solid" :class="getSortIcon('name')" v-show="sortField==='name'"></i>
-                                </button>
-                                <button @click="toggleSort('status')"
-                                        class="text-[10px] uppercase font-bold tracking-wider opacity-50 hover:opacity-100 transition flex items-center gap-1">
-                                    Status <i class="fa-solid" :class="getSortIcon('status')" v-show="sortField==='status'"></i>
-                                </button>
-                                <button @click="toggleSort('duration')"
-                                        class="text-[10px] uppercase font-bold tracking-wider opacity-50 hover:opacity-100 transition flex items-center gap-1">
-                                    Time <i class="fa-solid" :class="getSortIcon('duration')"
-                                            v-show="sortField==='duration'"></i>
+                            <div v-if="sidebarFilters.count && !filteredSidebarList.length"
+                                 class="px-3 py-8 text-center text-sm text-gray-500 dark:text-gray-400">
+                                <p>没有符合筛选条件的任务</p>
+                                <button type="button" @click="sidebarFilters.clear()"
+                                        class="mt-2 rounded-lg px-3 py-1.5 text-blue-600 dark:text-blue-400 hover:bg-blue-500/10">
+                                    清除筛选
                                 </button>
                             </div>
 
@@ -109,23 +148,21 @@ export const AppSidebar = {
                                  :id="index === 0 ? 'tour-first-stat-card' : null"
 
                                  :data-stat-id="stat.id"
+                                 :style="{'--status-color': getTaskStatusColor(stat.statusKey, sidebarTab)}"
 
                                  class="mobile-stat-card compact-stat-card group py-3 px-4 sm:p-3"
-                                 :draggable="!stat.isUnassigned && !stat.isFullyScheduled && stat.statusKey !== 'in-progress'"
-                                 @dragstart="(!stat.isUnassigned && !stat.isFullyScheduled && stat.statusKey !== 'in-progress') && dragStart($event, stat, 'aggregate')"
+                                 :draggable="!isMobile && !stat.isPartiallyFiltered && !stat.isUnassigned && !stat.isFullyScheduled && stat.statusKey !== 'in-progress'"
+                                 @dragstart="(!stat.isPartiallyFiltered && !stat.isUnassigned && !stat.isFullyScheduled && stat.statusKey !== 'in-progress') && dragStart($event, stat, 'aggregate')"
 
-                                 @click.stop="handleStatCardClick(stat)"
-                                 @touchstart="handlePoolTouchStart($event, stat, 'aggregate')"
+                                 :title="stat.isPartiallyFiltered ? '当前仅显示部分任务，可展开操作单项' : undefined"
+                                 @click.stop="activateStatCard($event, stat)"
+                                 @touchstart="!stat.isPartiallyFiltered && handlePoolTouchStart($event, stat, 'aggregate')"
                                  @touchmove="handleTouchMove"
                                  @touchend="handleTouchEnd"
+                                 @touchcancel="handleTouchEnd"
                                  @contextmenu.prevent>
 
-                            <button class="absolute left-0 top-0 bottom-0 w-3 sm:w-2 flex items-center justify-center transition-all duration-200 group/btn z-10 cursor-pointer hover:brightness-110 active:scale-95"
-                                    :style="{backgroundColor: stat.statusKey === 'completed' ? '#3b82f6'
-                                        : (stat.statusKey === 'full' || stat.statusKey === 'scheduled') ? '#34c759'
-                                        : stat.statusKey === 'insufficient' ? '#ff3b30'
-                                        : stat.statusKey === 'in-progress' ? '#f59e0b'
-                                        : (sidebarTab === 'project' ? '#eab308' : (sidebarTab === 'instrument' ? '#3b82f6' : '#a855f7'))}"
+                            <button class="absolute left-0 top-0 bottom-0 w-3 sm:w-2 flex items-center justify-center bg-[var(--status-color)] transition-all duration-200 group/btn z-10 cursor-pointer hover:brightness-95 active:brightness-90 active:scale-95"
                                     @click.stop="jumpToStatSchedule(stat)"
                                     title="点击跳转到日程">
 
@@ -146,10 +183,10 @@ export const AppSidebar = {
 
                                     <div class="flex items-center gap-1 shrink-0">
                                         <AppRatioComparison v-if="stat.ratioComparison" :comparison="stat.ratioComparison" />
-                                        <span v-if="stat.statusKey === 'completed'" class="px-2 py-1 rounded-md bg-blue-500 text-white text-sm sm:text-xs font-bold shadow-sm whitespace-nowrap">完成</span>
+                                        <span v-if="stat.statusKey === 'completed'" class="px-2 py-1 rounded-md bg-green-700 text-white dark:bg-green-500 dark:text-black text-sm sm:text-xs font-bold shadow-sm whitespace-nowrap">完成</span>
                                         <span v-else-if="stat.statusKey === 'in-progress'" class="px-2 py-1 rounded-md bg-orange-500 text-white text-sm sm:text-xs font-bold shadow-sm whitespace-nowrap">进行中</span>
-                                        <span v-else-if="stat.statusKey === 'full'" class="px-2 py-1 rounded-md bg-green-500/10 text-green-600 dark:text-green-400 text-sm sm:text-xs font-bold whitespace-nowrap">已排</span>
-                                        <span v-else-if="stat.statusKey === 'scheduled'" title="已安排时间，暂无平均倍数可判断是否充足" class="px-2 py-1 rounded-md bg-green-500/10 text-green-600 dark:text-green-400 text-sm sm:text-xs font-bold whitespace-nowrap">已排</span>
+                                        <span v-else-if="stat.statusKey === 'full'" class="px-2 py-1 rounded-md bg-blue-500/10 text-blue-600 dark:text-blue-400 text-sm sm:text-xs font-bold whitespace-nowrap">已排</span>
+                                        <span v-else-if="stat.statusKey === 'scheduled'" title="已安排时间，暂无平均倍数可判断是否充足" class="px-2 py-1 rounded-md bg-blue-500/10 text-blue-600 dark:text-blue-400 text-sm sm:text-xs font-bold whitespace-nowrap">已排</span>
                                         <span v-else-if="stat.statusKey === 'insufficient'" class="px-2 py-1 rounded-md bg-red-500/10 text-red-500 dark:text-red-400 text-sm sm:text-xs font-bold whitespace-nowrap">缺时</span>
 
                                         <button v-if="!stat.ratioComparison && stat.avgRealRatio > 0"
@@ -167,7 +204,8 @@ export const AppSidebar = {
 
                                 <div class="flex justify-between items-baseline gap-2 mt-2">
                                     <div class="text-[14px] opacity-50 font-medium flex items-center gap-2">
-                                        <span>{{ stat.trackCount }} 项</span>
+                                        <span v-if="stat.isPartiallyFiltered" title="筛选命中 / 此组任务">{{ stat.items.length }} / {{ stat.groupTrackCount }} 项</span>
+                                        <span v-else>{{ stat.trackCount }} 项</span>
                                         <span v-if="stat.scheduledSeconds > 0"
                                               class="text-[13px] font-mono font-bold opacity-60 bg-black/5 dark:bg-white/10 px-1.5 rounded-md">
                                                 已排 {{ formatSecs(stat.scheduledSeconds) }}
@@ -176,9 +214,9 @@ export const AppSidebar = {
                                     <div class="flex items-baseline gap-1 whitespace-nowrap"><span class="text-[10px] text-gray-500">预计</span>
                                             <span class="text-2xl sm:text-lg font-mono font-bold tracking-tight"
                                                   :class="{
-                                                      'text-blue-500 dark:text-blue-400': stat.statusKey === 'completed',
+                                                      'text-green-600 dark:text-green-400': stat.statusKey === 'completed',
                                                       'text-orange-500 dark:text-orange-400': stat.statusKey === 'in-progress',
-                                                      'text-green-600 dark:text-green-400': stat.statusKey === 'full' || stat.statusKey === 'scheduled',
+                                                      'text-blue-600 dark:text-blue-400': stat.statusKey === 'full' || stat.statusKey === 'scheduled',
                                                       'text-red-500 dark:text-red-400': stat.statusKey === 'insufficient',
                                                       'text-gray-800 dark:text-gray-100': stat.statusKey === 'unscheduled'
                                                   }">
@@ -188,35 +226,28 @@ export const AppSidebar = {
                                 </div>
 
                                 <div class="mt-2 h-1 w-full bg-black/5 dark:bg-white/10 rounded-full overflow-hidden relative">
-                                    <div class="h-full rounded-full transition-all duration-500 relative"
+                                    <div class="h-full rounded-full bg-[var(--status-color)] transition-all duration-500 relative"
                                          :style="{
                                                 width: (stat.totalSeconds > 0)
                                                     ? (stat.statusKey === 'insufficient'
                                                         ? Math.min(100, (stat.scheduledSeconds / stat.totalSeconds) * 100).toFixed(1) + '%'
                                                         : (stat.statusKey === 'completed' ? '100%' : Math.min(100, (stat.completedSeconds / stat.totalSeconds) * 100).toFixed(1) + '%')
                                                       )
-                                                    : '0%',
-                                                backgroundColor: stat.statusKey === 'completed' ? '#3b82f6'
-                                                    : (stat.statusKey === 'full' || stat.statusKey === 'scheduled') ? '#34c759'
-                                                    : stat.statusKey === 'insufficient' ? '#ff3b30'
-                                                    : stat.statusKey === 'in-progress' ? '#f59e0b'
-                                                    : (sidebarTab === 'project' ? '#eab308' : (sidebarTab === 'instrument' ? '#3b82f6' : '#a855f7'))
+                                                    : '0%'
                                              }">
                                     </div>
                                 </div>
 
-                                <div v-if="expandedStatsIds.has(stat.id)"
+                                <div v-if="expandedStatsIds.has(stat.id)" data-stat-details
                                      class="mt-2 pt-2 border-t border-black/5 dark:border-white/5 space-y-1" @click.stop>
                                     <div v-for="item in stat.items" :key="item.id"
-                                         draggable="true"
+                                         :data-pool-item-id="item.id"
+                                         :draggable="!isMobile"
                                          @dragstart.stop="dragStart($event, item, 'pool')"
                                          @dragend="handleDragEnd"
-                                         @click.stop="selectTask(item.id, 'pool', $event)"
-                                         @dblclick.stop="openEditModal(item, 'pool')"
-                                         @touchstart="handlePoolTouchStart($event, item)"
-                                         @touchmove="handleTouchMove"
-                                         @touchend="handleTouchEnd"
-                                         class="flex items-center justify-between p-1.5 rounded hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer transition border border-transparent"
+                                         @click.stop="activatePoolItem($event, item)"
+                                         @dblclick.stop="!isMobile && openPoolEditor(item)"
+                                         class="flex items-center justify-between p-1.5 rounded hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer transition border border-transparent touch-manipulation"
                                          :class="{
                                              'bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800': selectedPoolIds.has(item.id),
                                              'opacity-40 grayscale': item.isSkipped
@@ -233,11 +264,12 @@ export const AppSidebar = {
                                                      {{
                                                         sidebarTab === 'instrument'
                                                                 ? getNameById(item.musicianId, 'musician')
-                                                                : (item.name || getNameById(item.instrumentId, 'instrument'))
+                                                                : (item.instrumentId ? getNameById(item.instrumentId, 'instrument') : (item.name || '未选择'))
                                                     }}
 
                                                    <span v-if="item.splitTag"
-                                                         class="text-[8px] px-1 rounded-sm font-mono font-bold uppercase tracking-wider shrink-0 bg-red-500/10 text-red-500 no-underline inline-block">
+                                                         class="split-part-badge" :title="'已拆分 · ' + item.splitTag">
+                                                        <span aria-hidden="true">✂︎</span>
                                                         {{ item.splitTag }}
                                                     </span>
 
@@ -249,9 +281,7 @@ export const AppSidebar = {
                                                 </span>
 
                                                 <span class="text-[9px] opacity-50 truncate leading-tight mt-0.5">
-                                                      {{
-                                                        getNameById(item.projectId, 'project')
-                                                        }}
+                                                    {{ getNameById(item.projectId, 'project') }}
                                                 </span>
                                             </div>
                                         </div>
@@ -278,6 +308,11 @@ export const AppSidebar = {
                                                         {{ item.musicDuration }}
                                                     </span>
                                             </div>
+                                            <button v-if="isMobile" type="button" aria-label="编辑任务"
+                                                    @click.stop="openPoolEditor(item)" @touchstart.stop @touchend.stop
+                                                    class="grid size-11 shrink-0 place-items-center rounded-lg text-gray-500 dark:text-gray-400 active:bg-black/5 dark:active:bg-white/10">
+                                                <i class="fa-solid fa-pen text-sm" aria-hidden="true"></i>
+                                            </button>
                                         </div>
                                     </div>
                                 </div>

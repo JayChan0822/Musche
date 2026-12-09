@@ -2,14 +2,20 @@ import { defineShellState } from './shell-state-factory.js';
 
 export const createTrackListModalShellState = defineShellState('createTrackListModalShellState', {
     reads: [
+        'state.settings',
         'refs.trackListData',
         'refs.draggingSectionIndex',
         'refs.sidebarTab',
+        'refs.isDesktopApp',
+        'refs.currentSessionId',
+        'refs.scheduledTasks',
     ],
     models: [
         'refs.showTrackList',
         'refs.trackListSearchQuery',
         'refs.trackListContainerRef',
+        'refs.trackListPinned',
+        'refs.trackListInteracting',
     ],
     values: [
         'helpers.metadataModalHandlers.openRecInfoModal',
@@ -29,10 +35,8 @@ export const createTrackListModalShellState = defineShellState('createTrackListM
         'helpers.setTrackNow',
         'helpers.setTrackBreak',
         'helpers.clearTrackTime',
-        'helpers.workAttempts',
-        'helpers.startNewWorkAttempt',
-        'helpers.selectWorkAttempt',
         'helpers.saveWorkAttempt',
+        'helpers.updateTrackTime',
         'helpers.calculateSingleRatio',
         'helpers.deleteCurrentSchedule',
     ],

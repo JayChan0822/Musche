@@ -30,6 +30,7 @@ export function registerPoolInteractionsFeature(context) {
       getVisiblePoolItems: visiblePoolItemsFeature.getVisiblePoolItems,
       scrollToSidebarItem: actions.scrollToSidebarItem,
       smartScrollToTask: actions.smartScrollToTask,
+      inspectSchedule: actions.inspectSchedule,
     },
   });
 

@@ -15,7 +15,8 @@ test('create commits once into persisted schedules; isolated draft cancellation 
   const f=setup(); const pending={...draft}; pending.title='未保存';
   assert.equal(f.refs.scheduledTasks.value.length,0); assert.equal(f.history.length,0);
   const result=f.commitCalendarEvent(null,draft);
-  assert.equal(result.ok,true); assert.equal(f.history.length,1); assert.equal(f.history[0],'[]');
+  assert.equal(result.ok,true); assert.equal(f.history.length,1);
+  assert.equal(JSON.parse(f.history[0])[0].scheduleId, 'C1');
   assert.equal(result.task.isCalendarEvent,true); assert.equal(result.task.calendarTitle,'排练');
   assert.equal(result.task.estDuration,'01:30:00'); assert.equal(result.task.sessionId,'S_DEFAULT');
   const content=serializeWorkflowContent({},[],f.refs.scheduledTasks.value);
@@ -80,4 +81,51 @@ test('calendar titles and notes are searchable without joining unrelated work se
   refs.globalSearchQuery.value='排练'; assert.equal(search.filteredScheduledTasks.value.length,1);
   refs.globalSearchQuery.value='不存在'; assert.equal(search.filteredScheduledTasks.value.length,0);
   refs.globalSearchQuery.value='完成'; assert.equal(search.filteredScheduledTasks.value.length,0);
+});
+
+test('a remote update invalidates an open event editor and leaves the updated event intact', () => {
+  const f = setup();
+  const { task } = f.commitCalendarEvent(null, draft);
+  const original = { ...task };
+  task.calendarTitle = '远端已更新';
+  assert.equal(f.commitCalendarEvent(original, { ...draft, notes: '本机备注' }).ok, false);
+  assert.equal(f.deleteCalendarEvent(original).ok, false);
+  assert.equal(task.calendarTitle, '远端已更新');
+  assert.equal(task.notes, draft.notes);
+});
+
+test('creating, deleting, undoing and redoing an event restore the matching calendar state', async () => {
+  const { registerHistoryFeature } = await import('../app/scripts/features/history.js');
+  const refs = {
+    itemPool: ref([]), scheduledTasks: ref([]), currentSessionId: ref('S_DEFAULT'),
+    history: ref([]), historyIndex: ref(-1), showTrackList: ref(false),
+  };
+  const history = registerHistoryFeature({ refs, state: { settings: {} }, actions: {} });
+  const events = registerMobileCalendarEvents({ refs, actions: { pushHistory: history.pushHistory } });
+  history.resetHistory();
+  events.commitCalendarEvent(null, draft);
+  history.undo();
+  assert.equal(refs.scheduledTasks.value.length, 0);
+  history.redo();
+  assert.equal(refs.scheduledTasks.value[0].calendarTitle, draft.title);
+  events.deleteCalendarEvent(refs.scheduledTasks.value[0]);
+  history.undo();
+  assert.equal(refs.scheduledTasks.value[0].calendarTitle, draft.title);
+});
+
+test('ICS preserves the title, notes and date-only interval of a free event', async () => {
+  const { registerDataPortabilityFeature } = await import('../app/scripts/features/data-portability.js');
+  const f = setup();
+  f.commitCalendarEvent(null, { ...draft, title: 'A, B', notes: 'line 1\nline 2', allDay: true });
+  let ics;
+  registerDataPortabilityFeature({
+    refs: f.refs, state: { settings: {} }, utils: { parseTime: () => 86400, getNameById: () => '' },
+    actions: {
+      openInputModal: (_title, filename, _placeholder, callback) => callback(filename),
+      downloadTextFile: content => { ics = content; },
+    },
+  }).exportToICS();
+  assert.ok(ics.includes('SUMMARY:A\\, B\r\n'));
+  assert.ok(ics.includes('DESCRIPTION:line 1\\nline 2\r\n'));
+  assert.ok(ics.includes('DTSTART;VALUE=DATE:20261014\r\nDTEND;VALUE=DATE:20261015\r\n'));
 });

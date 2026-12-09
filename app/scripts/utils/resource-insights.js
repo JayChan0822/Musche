@@ -4,6 +4,7 @@ import { peekItemSplitState } from './split-state.js';
 import { getWorkLogs, getWorkPartId, getPartAllocation } from './workflow-ledger.js';
 import { metadataTypes } from './metadata-types.js';
 import { recordingInfoNames } from './recording-info-names.js';
+import { matchesScheduleReference } from './schedule-context.js';
 
 export const insightDimensions = [
   { type: 'musician', label: '人员' },
@@ -88,7 +89,14 @@ export function buildResourceInsights({ type, id, settings = {}, itemPool = [], 
   const names = Object.fromEntries(insightDimensions.map(({ type: dim }) =>
     [dim, new Map((settings[`${dim}s`] || []).map((item) => [item.id, item.name]))]));
   const sessions = new Map((settings.sessions || []).map((item) => [item.id, item.name]));
-  const lookup = new Map(itemPool.map((item) => [`${sessionOf(item)}|${item.id}`, item]));
+  // Older session deletion could leave both live rows and archived records behind.
+  const inScope = (item) => {
+    const id = sessionOf(item);
+    return (!sessions.size || sessions.has(id)) && (!sessionId || id === sessionId);
+  };
+  const scopedPool = itemPool.filter(inScope);
+  const scopedSchedules = scheduledTasks.filter(inScope);
+  const lookup = new Map(scopedPool.map((item) => [`${sessionOf(item)}|${item.id}`, item]));
   const familyKey = (item) => {
     const seen = new Set();
     let current = item;
@@ -103,7 +111,7 @@ export function buildResourceInsights({ type, id, settings = {}, itemPool = [], 
   };
   const schedulesByMusician = new Map();
   const schedulesByTemplate = new Map();
-  scheduledTasks.forEach((task) => {
+  scopedSchedules.forEach((task) => {
     if (getScheduleStage(task) !== stage) return;
     if (task.templateId) {
       const key = `${sessionOf(task)}|${task.templateId}`;
@@ -124,11 +132,12 @@ export function buildResourceInsights({ type, id, settings = {}, itemPool = [], 
   const metadataName = isMetadata ? settings[`${type}s`]?.find((entry) => entry.id === id)?.name : null;
   const normalizedName = (value) => typeof value === 'string' ? value.trim().toLowerCase() : '';
   const canonical = settings.workflow?.version >= 11;
-  const archivedItems = canonical ? (settings.workflow.workParts || []).filter(part => part.stage === stage && !itemPool.some(item => getWorkPartId(item, stage) === part.id)).map(part => {
+  const livePartIds = new Set(scopedPool.map(item => getWorkPartId(item, stage)));
+  const archivedItems = canonical ? (settings.workflow.workParts || []).filter(part => part.stage === stage && inScope(part) && !livePartIds.has(part.id)).map(part => {
     const base = settings.workflow.baseTasks?.find(task => task.id === part.taskId) || {};
     return { ...base, id: part.poolItemId || part.itemId, sessionId: part.sessionId, musicDuration: part.musicDuration, musicianId: stage === 'rec' ? part.assigneeId : '', editorId: stage === 'edit' ? part.assigneeId : '', workflowStatus: { [stage]: part.status }, splitViews: { [view]: { active: true, musicDuration: part.musicDuration, splitTag: part.splitTag } } };
   }).filter(item => getWorkLogs(settings, item, stage).length) : [];
-  const rows = [...itemPool, ...archivedItems].filter((item) => (canonical || isMetadata || type === 'musician' || item[`${type}Id`] === id) && (!sessionId || sessionOf(item) === sessionId))
+  const rows = [...scopedPool, ...archivedItems].filter((item) => canonical || isMetadata || type === 'musician' || item[`${type}Id`] === id)
     .flatMap((item) => {
       const split = peekItemSplitState(item, view);
       if (!split.active && (!canonical || !getWorkLogs(settings, item, stage).length)) return [];
@@ -144,7 +153,9 @@ export function buildResourceInsights({ type, id, settings = {}, itemPool = [], 
       const exact = schedulesByTemplate.get(`${sessionOf(item)}|${item.id}`) || [];
       const related = schedulesByMusician.get(`${sessionOf(item)}|${owner}`) || [];
       const allocation = canonical ? getPartAllocation(settings, item, stage) : null;
-      const associated = canonical ? scheduledTasks.filter(task => task.scheduleId === (record.id ? record.scheduleId : allocation?.scheduleId) && sessionOf(task) === sessionOf(item)) : exact.length ? exact : [related[split.sectionIndex]].filter(Boolean);
+      const associated = canonical
+        ? scopedSchedules.filter(task => matchesScheduleReference(task, item, stage, record.id ? record.scheduleId : allocation?.scheduleId))
+        : exact.length ? exact : [related[split.sectionIndex]].filter(Boolean);
       if (isMetadata) {
         if (!metadataName) return [];
         const direct = recordingInfoNames((record[infoField] || record.metadata || item[infoField])?.[type]);

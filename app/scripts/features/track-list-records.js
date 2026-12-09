@@ -1,6 +1,10 @@
 import { getScheduleStage, stageFromView, getAssigneeId } from '../utils/workflow.js';
-import { ensureWorkflowLedger, getWorkLogs, getActiveWorkLog, appendWorkLog, updateWorkLog, invalidateWorkLog, setActiveWorkLog, hydrateWorkRecord, getPartAllocation } from '../utils/workflow-ledger.js';
-import { assignItemSchedule, resolveItemSchedule } from '../utils/stable-schedule.js';
+import { ensureWorkflowLedger, getWorkLogs, getActiveWorkLog, appendWorkLog, updateWorkLog, invalidateWorkLog, setActiveWorkLog, hydrateWorkRecord } from '../utils/workflow-ledger.js';
+import { assignItemSchedule, clearItemScheduleLinks, hasStableScheduleLinks, resolveItemSchedule } from '../utils/stable-schedule.js';
+import { peekItemSplitState } from '../utils/split-state.js';
+import { findScheduledBlock, isSameScheduledBlock, scheduleSessionId } from '../utils/schedule-context.js';
+import { commitWorkspaceChange } from '../domain/workspace-command.js';
+import { planWorkPartMove } from '../domain/booking-operations.js';
 // 记录读写：录音起止时间、中断时长、日程块实际时间的计算与回写。
 // 实际记录独立保存；录入起止时间后按稳定关联更新对应日程块。
 export function createTrackListRecords(deps) {
@@ -13,22 +17,34 @@ export function createTrackListRecords(deps) {
     openInputModal,
     openAlertModal,
     pushHistory,
-    autoUpdateEfficiency,
+    autoUpdateEfficiency = () => {},
     autoResizeScheduleByRecords = () => {},
     checkCanDeleteSplit,
     restoreSplitTime,
     pruneEmptySchedules,
     getViewType,
-    getTargetId,
+    getTargetId = (item, view) => getAssigneeId(item, stageFromView(view)),
     getNameById,
     settings,
   } = deps;
 
-  let trackSaveTimer = null;
-  const ensureLedger = () => settings && ensureWorkflowLedger(settings, itemPool.value, scheduledTasks.value, { bootstrap: !settings.workflow });
-  const workAttempts = (item) => settings ? getWorkLogs(settings, item, stageFromView(getViewType())) : [];
+  const validDuration = (value) => !value || /^\d{1,3}:[0-5]\d(?::[0-5]\d)?$/.test(value.trim());
+  const writableRecord = (item, view = getViewType()) => {
+    item.records ||= {};
+    return item.records[view] ||= {};
+  };
 
-  const syncRecordStatus = (item, viewType = getViewType()) => {
+  const updateTrackTime = (item, field, value) => {
+    if (!['recStart', 'recEnd', 'actualDuration'].includes(field) || !itemPool.value.includes(item)) return;
+    if (field === 'actualDuration' && !validDuration(value)) {
+      openAlertModal('耗时格式错误', '请输入 MM:SS 或 HH:MM:SS。');
+      return;
+    }
+    if ((item.records?.[getViewType()]?.[field] || '') === value) return;
+    editWorkAttempt(item, { changes: { [field]: value }, recalculate: field !== 'actualDuration' });
+  };
+
+  const syncRecordStatus = (item, viewType, settings) => {
     const stage = stageFromView(viewType);
     if (item.isSkipped || item.workflowStatus?.[stage] === 'not-required') return;
     const logs = settings ? getWorkLogs(settings, item, stage) : [];
@@ -43,9 +59,9 @@ export function createTrackListRecords(deps) {
     if (part) part.status = status;
   };
 
-  const writeCurrentAttempt = (item, viewType = getViewType()) => {
-    if (!settings) { syncRecordStatus(item, viewType); return; }
-    ensureLedger();
+  const writeCurrentAttempt = (item, viewType, { settings, pool, tasks }) => {
+    if (!settings) { syncRecordStatus(item, viewType, settings); return; }
+    ensureWorkflowLedger(settings, pool, tasks, { bootstrap: !settings.workflow });
     const stage = stageFromView(viewType);
     const record = item.records?.[viewType];
     if (!record) return;
@@ -55,58 +71,23 @@ export function createTrackListRecords(deps) {
     } else if (record.recStart || record.recEnd || record.actualDuration || record.date) {
       appendWorkLog(settings, item, stage, record);
     }
-    syncRecordStatus(item, viewType);
-  };
-
-  const startNewWorkAttempt = (item) => {
-    if (!settings) return;
-    cancelPendingTrackSave();
-    captureRecordIdentity(item);
-    writeCurrentAttempt(item);
-    const stage = stageFromView(getViewType());
-    const allocation = getPartAllocation(settings, item, stage);
-    const schedule = scheduledTasks.value.find((block) => block.scheduleId === allocation?.scheduleId);
-    appendWorkLog(settings, item, stage, {
-      recStart: '', recEnd: '', actualDuration: '', breakMinutes: 0,
-      assigneeId: getAssigneeId(item, stage),
-      assigneeName: getNameById?.(getAssigneeId(item, stage), 'musician') || '',
-      date: schedule?.date || '', recordingInfo: item.recordingInfo || schedule?.recordingInfo || {}, editInfo: item.editInfo || schedule?.editInfo || {},
-    });
-    hydrateWorkRecord(settings, item, stage);
-    syncRecordStatus(item);
-    pushHistory();
-  };
-
-  const selectWorkAttempt = (item, id) => {
-    if (!settings) return;
-    cancelPendingTrackSave();
-    captureRecordIdentity(item);
-    writeCurrentAttempt(item);
-    setActiveWorkLog(settings, item, stageFromView(getViewType()), id);
-    pushHistory();
+    syncRecordStatus(item, viewType, settings);
   };
 
   const saveWorkAttempt = (item) => {
     const record = item.records?.[getViewType()];
-    if (record?.actualDuration && !/^\d{1,3}:[0-5]\d(?::[0-5]\d)?$/.test(record.actualDuration.trim())) {
+    if (!validDuration(record?.actualDuration)) {
       openAlertModal('耗时格式错误', '请输入 MM:SS 或 HH:MM:SS。');
       if (settings) hydrateWorkRecord(settings, item, stageFromView(getViewType()));
       return;
     }
-    captureRecordIdentity(item);
-    writeCurrentAttempt(item);
-    cancelPendingTrackSave();
-    pushHistory();
+    editWorkAttempt(item);
   };
 
-  const cancelPendingTrackSave = () => {
-    if (trackSaveTimer) {
-      clearTimeout(trackSaveTimer);
-      trackSaveTimer = null;
-    }
-  };
+  // Workspace transitions still call this hook. Recording commits now finish synchronously.
+  const cancelPendingTrackSave = () => {};
 
-  const captureRecordIdentity = (item, viewType = getViewType()) => {
+  const captureRecordIdentity = (item, viewType, settings) => {
     const record = item.records?.[viewType];
     if (!record) return;
     const hasStarted = /^\d{1,2}:\d{2}$/.test(record.recStart || '');
@@ -118,7 +99,8 @@ export function createTrackListRecords(deps) {
       record.assigneeId = assigneeId;
       if (getNameById && assigneeId) record.assigneeName = getNameById(assigneeId, 'musician');
     }
-    if (!record.musicDuration && item.musicDuration) record.musicDuration = item.musicDuration;
+    const musicDuration = peekItemSplitState(item, viewType).musicDuration;
+    if (!record.musicDuration && musicDuration) record.musicDuration = musicDuration;
     const data = trackListData.value;
     const schedule = settings?.workflow?.version === 11
       ? resolveItemSchedule(settings, item, viewType, data.schedules || [])
@@ -128,12 +110,7 @@ export function createTrackListRecords(deps) {
     if (!record.editInfo) record.editInfo = { ...(item.editInfo || schedule?.editInfo || {}) };
   };
 
-  const calcTrackDiff = (item) => {
-    const viewType = getViewType();
-    const record = item.records[viewType];
-    if (!record) return;
-    captureRecordIdentity(item, viewType);
-
+  const recalculateDuration = (record) => {
     if (record.recStart && record.recEnd) {
       const [sh, sm] = record.recStart.split(':').map(Number);
       const [eh, em] = record.recEnd.split(':').map(Number);
@@ -153,43 +130,48 @@ export function createTrackListRecords(deps) {
       const diffSecs = diffMins * 60;
 
       record.actualDuration = formatSecs(diffSecs);
-
-      saveTrackRecord(item);
     } else {
       record.actualDuration = '';
-      saveTrackRecord(item);
     }
   };
 
+  const calcTrackDiff = (item) => editWorkAttempt(item, { recalculate: true });
+
   const setTrackBreak = (item) => {
+    const context = trackListData.value;
     const viewType = getViewType();
-    const record = item.records[viewType];
+    const record = item.records?.[viewType];
 
     openInputModal(
       '设置中断/休息时长',
-      record.breakMinutes ? String(record.breakMinutes) : '',
+      record?.breakMinutes ? String(record.breakMinutes) : '',
       '请输入分钟数',
       (val) => {
         const mins = parseInt(val);
-        record.breakMinutes = (Number.isNaN(mins) || mins < 0) ? 0 : mins;
-        calcTrackDiff(item);
-        pushHistory();
+        if (trackListData.value !== context || getViewType() !== viewType || !itemPool.value.includes(item)) return;
+        const breakMinutes = Number.isNaN(mins) || mins < 0 ? 0 : mins;
+        editWorkAttempt(item, { changes: { breakMinutes }, recalculate: true });
       },
       '这段时间将从总录制时长中扣除',
     );
   };
 
   const deleteTrackFromList = (itemToDelete) => {
-    if (!checkCanDeleteSplit(itemToDelete)) return;
+    const viewType = getViewType();
+    if (!checkCanDeleteSplit(itemToDelete, { viewType })) return;
 
-    const shouldRemoveTask = restoreSplitTime(itemToDelete);
-
-    if (shouldRemoveTask) {
-      itemPool.value = itemPool.value.filter((item) => item.id !== itemToDelete.id);
+    if (peekItemSplitState(itemToDelete, viewType).splitFromId) {
+      if (restoreSplitTime(itemToDelete, { viewType })) {
+        clearItemScheduleLinks(settings, itemToDelete);
+        itemPool.value = itemPool.value.filter(item => item !== itemToDelete);
+      }
+      if (peekItemSplitState(itemToDelete, viewType).active) return;
+    } else if (hasStableScheduleLinks(settings)) {
+      assignItemSchedule(settings, itemToDelete, viewType, null);
     }
 
     trackListData.value.items = trackListData.value.items.filter(
-      (item) => item.id !== itemToDelete.id,
+      (item) => item !== itemToDelete,
     );
 
     if (showTrackList.value) {
@@ -216,11 +198,11 @@ export function createTrackListRecords(deps) {
   };
 
   const saveScheduleActualTime = () => {
-    const currentScheduleId = trackListData.value.taskRef.scheduleId;
-    if (!currentScheduleId) return;
+    const reference = trackListData.value.taskRef;
+    if (!reference) return;
 
     scheduledTasks.value = scheduledTasks.value.map((task) => {
-      if (task.scheduleId === currentScheduleId) {
+      if (isSameScheduledBlock(task, reference)) {
         return {
           ...task,
           actualStartTime: trackListData.value.actualStart,
@@ -236,28 +218,33 @@ export function createTrackListRecords(deps) {
   };
 
   const saveTrackActual = (item) => {
-    const task = scheduledTasks.value.find((entry) => entry.scheduleId === item.scheduleId);
+    const task = findScheduledBlock(scheduledTasks.value, item.scheduleId, scheduleSessionId(item));
     if (task) {
       task.actualDuration = item.actualDuration;
       scheduledTasks.value = [...scheduledTasks.value];
     }
   };
 
-  const syncTrackItemScheduleSection = (item, previousSectionIndex = null) => {
+  const syncTrackItemScheduleSection = (item, previousSectionIndex = null, requestedSection = item?.sectionIndex) => {
     if (!item || !trackListData.value?.schedules) return false;
 
-    let sectionIndex = parseInt(item.sectionIndex, 10);
+    let sectionIndex = parseInt(requestedSection, 10);
     if (Number.isNaN(sectionIndex)) sectionIndex = 0;
 
     const targetSchedule = trackListData.value.schedules[sectionIndex];
     if (!targetSchedule) return false;
 
     if (settings?.workflow?.version === 11) {
-      assignItemSchedule(settings, item, getViewType(), targetSchedule, sectionIndex);
+      const view = getViewType();
+      const move = planWorkPartMove(settings, itemPool.value, scheduledTasks.value, item, view, targetSchedule);
+      if (!move) return false;
+      assignItemSchedule(settings, item, view, move.target, sectionIndex, move.returnScheduleIds);
       return true;
     }
 
-    let didUpdate = false;
+    item.sectionIndex = sectionIndex;
+
+    let didUpdate = previousSectionIndex !== null && previousSectionIndex !== sectionIndex;
     const exactSchedule = scheduledTasks.value.find((task) => task.templateId === item.id && getScheduleStage(task) === stageFromView(getViewType()) && (task.sessionId || 'S_DEFAULT') === (targetSchedule.sessionId || 'S_DEFAULT'));
 
     if (exactSchedule) {
@@ -286,69 +273,60 @@ export function createTrackListRecords(deps) {
   };
 
   const setTrackNow = (item, type) => {
-    const viewType = getViewType();
-    const record = item.records[viewType];
-
+    if (type !== 'start' && type !== 'end') return;
     const now = new Date();
     const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-
-    if (type === 'start') record.recStart = timeStr;
-    if (type === 'end') record.recEnd = timeStr;
-
-    calcTrackDiff(item);
-    pushHistory();
+    updateTrackTime(item, type === 'start' ? 'recStart' : 'recEnd', timeStr);
   };
 
-  const saveTrackRecord = (item) => {
-    captureRecordIdentity(item);
-    writeCurrentAttempt(item);
-    autoResizeScheduleByRecords(true);
-    if (trackSaveTimer) clearTimeout(trackSaveTimer);
-    const viewType = getViewType();
-    const targetId = getTargetId(item, viewType);
-    trackSaveTimer = setTimeout(() => {
-
-      autoUpdateEfficiency(targetId, viewType);
-      // debounce 写回发生在 pushHistory 快照之外（calcTrackDiff 不推历史），
-      // 不推一条会让 1.5s 后的 ratio/estDuration 落进撤销盲区，Ctrl+Z 救不回。
-      pushHistory();
-    }, 1500);
+  const changeTrackRecord = (item, change) => {
+    const view = getViewType();
+    const index = itemPool.value.indexOf(item);
+    const poolRef = index < 0 ? { value: [item] } : itemPool;
+    const result = commitWorkspaceChange({ settings, itemPool: poolRef, scheduledTasks }, workspace => {
+      return change(workspace.pool[Math.max(0, index)], view, { ...workspace, settings: settings ? workspace.settings : undefined });
+    }, { pushHistory, openAlertModal });
+    if (result.changed) autoUpdateEfficiency(getTargetId(item, view), view);
+    return result;
   };
 
-  const clearTrackTime = (item) => {
-    const viewType = getViewType();
-    if (settings?.workflow?.version === 11) {
-      cancelPendingTrackSave();
-      const active = getActiveWorkLog(settings, item, stageFromView(viewType));
-      if (active) invalidateWorkLog(settings, active.id);
-      setActiveWorkLog(settings, item, stageFromView(viewType), null);
-      syncRecordStatus(item, viewType);
-      pushHistory();
-      return;
+  const editWorkAttempt = (item, { changes, recalculate = false, resize = recalculate } = {}) => {
+    return changeTrackRecord(item, (draftItem, view, workspace) => {
+      if (changes) Object.assign(writableRecord(draftItem, view), changes);
+      const record = draftItem.records?.[view];
+      if (!record) return false;
+      if (recalculate) recalculateDuration(record);
+      captureRecordIdentity(draftItem, view, workspace.settings);
+      writeCurrentAttempt(draftItem, view, workspace);
+      if (resize) autoResizeScheduleByRecords(true, workspace);
+    });
+  };
+  const saveTrackRecord = (item) => editWorkAttempt(item, { resize: true });
+
+  const clearTrackTime = (item) => changeTrackRecord(item, (draftItem, view, { settings }) => {
+    if (hasStableScheduleLinks(settings)) {
+      const stage = stageFromView(view);
+      const active = getActiveWorkLog(settings, draftItem, stage);
+      if (!active) return false;
+      invalidateWorkLog(settings, active.id);
+      setActiveWorkLog(settings, draftItem, stage, null);
+    } else {
+      const record = draftItem.records?.[view];
+      if (!record) return false;
+      record.recStart = '';
+      record.recEnd = '';
+      record.actualDuration = '';
+      delete record.assigneeId;
+      delete record.assigneeName;
+      delete record.musicDuration;
+      delete record.date;
     }
-    const record = item.records[viewType];
-
-    record.recStart = '';
-    record.recEnd = '';
-    record.actualDuration = '';
-    delete record.assigneeId;
-    delete record.assigneeName;
-    delete record.musicDuration;
-    delete record.date;
-    syncRecordStatus(item, viewType);
-
-
-    const targetId = getTargetId(item, viewType);
-    autoUpdateEfficiency(targetId, viewType);
-
-    pushHistory();
-  };
+    syncRecordStatus(draftItem, view, settings);
+  });
 
   return {
-    workAttempts,
-    startNewWorkAttempt,
-    selectWorkAttempt,
     saveWorkAttempt,
+    updateTrackTime,
     calcTrackDiff,
     setTrackBreak,
     deleteTrackFromList,

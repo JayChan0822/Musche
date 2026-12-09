@@ -29,68 +29,40 @@ function createRecords(overrides = {}) {
   return { records, calls, deps };
 }
 
-test('saveTrackRecord debounces the efficiency write-back and pushes history on fire', () => {
-  test.mock.timers.enable({ apis: ['setTimeout'] });
-  try {
-    const { records, calls } = createRecords();
-    const item = { id: 'T1', musicianId: 'M1', sessionId: 'S1' };
-
-    records.saveTrackRecord(item);
-    records.saveTrackRecord(item); // 去抖：重置 1500ms，只应触发一次
-    assert.equal(calls.efficiency.length, 0, 'write-back must not run before the debounce fires');
-    assert.equal(calls.history, 0, 'no history before the debounce fires');
-
-    test.mock.timers.tick(1500);
-
-    assert.deepEqual(calls.efficiency, [['M1', 'musician']], 'write-back runs exactly once after the debounce window');
-    assert.equal(calls.history, 1, 'debounced write-back must enter the undo stack (93e045f regression guard)');
-  } finally {
-    test.mock.timers.reset();
-  }
+test('recording duration and schedule updates are present in the same history entry', () => {
+  const item = {
+    id: 'T1',
+    musicianId: 'M1',
+    records: { musician: { recStart: '09:00', recEnd: '09:05', breakMinutes: 1 } },
+  };
+  const events = [];
+  const { records } = createRecords({
+    autoResizeScheduleByRecords: skipHistory => events.push(['resize', skipHistory]),
+    autoUpdateEfficiency: (...args) => events.push(args),
+    pushHistory: () => events.push(['history', item.records.musician.actualDuration]),
+  });
+  records.calcTrackDiff(item);
+  assert.deepEqual(events, [['resize', true], ['history', '240s'], ['M1', 'musician']]);
 });
 
-test('cancelPendingTrackSave drops a pending write-back so it never fires', () => {
-  test.mock.timers.enable({ apis: ['setTimeout'] });
-  try {
-    const { records, calls } = createRecords();
-    const item = { id: 'T1', musicianId: 'M1', sessionId: 'S1' };
-
-    records.saveTrackRecord(item);
-    records.cancelPendingTrackSave();
-
-    test.mock.timers.tick(1500);
-
-    assert.equal(calls.efficiency.length, 0, 'cancelled write-back must not fire');
-    assert.equal(calls.history, 0, 'cancelled write-back must not push history');
-  } finally {
-    test.mock.timers.reset();
-  }
-});
-
-test('calcTrackDiff computes actualDuration and schedules the debounced write-back', () => {
-  test.mock.timers.enable({ apis: ['setTimeout'] });
-  try {
-    const { records, calls } = createRecords();
-    const item = {
-      id: 'T1',
-      musicianId: 'M1',
-      sessionId: 'S1',
-      records: { musician: { recStart: '09:00', recEnd: '09:05', breakMinutes: 1 } },
-    };
-
-    records.calcTrackDiff(item);
-
-    // 09:00→09:05 = 5 分钟，扣 1 分钟休息 = 4 分钟 = 240s
-    assert.equal(item.records.musician.actualDuration, '240s', 'actualDuration should be recEnd - recStart - break');
-    assert.equal(calls.resize, 1, 'recorded start and end update the associated schedule');
-    assert.equal(calls.efficiency.length, 0, 'efficiency write-back is debounced, not synchronous');
-
-    test.mock.timers.tick(1500);
-    assert.deepEqual(calls.efficiency, [['M1', 'musician']], 'calcTrackDiff path also lands in the undo stack via debounce');
-    assert.equal(calls.history, 1, 'history should be pushed once for the debounced write-back');
-  } finally {
-    test.mock.timers.reset();
-  }
+test('recording break commits once and an old modal cannot change the other stage', () => {
+  let confirm;
+  let view = 'musician';
+  const item = { records: { musician: { recStart: '09:00', recEnd: '09:05' } } };
+  const { records, calls } = createRecords({
+    itemPool: ref([item]), getViewType: () => view,
+    openInputModal: (_title, _initial, _placeholder, callback) => { confirm = callback; },
+  });
+  records.setTrackBreak(item);
+  confirm('2');
+  assert.equal(calls.history, 1);
+  assert.equal(item.records.musician.actualDuration, '180s');
+  records.setTrackBreak(item);
+  view = 'project';
+  confirm('4');
+  assert.equal(calls.history, 1);
+  assert.equal(item.records.musician.breakMinutes, 2);
+  assert.equal(item.records.project, undefined);
 });
 
 test('clearing actual recording time preserves booked schedule duration', () => {
@@ -99,18 +71,6 @@ test('clearing actual recording time preserves booked schedule duration', () => 
   records.clearTrackTime(item);
   assert.equal(item.records.musician.actualDuration,'');
   assert.equal(calls.resize,0);
-});
-
-test('debounced actual save keeps original stage after user switches view', () => {
-  test.mock.timers.enable({apis:['setTimeout']});
-  try {
-    let view = 'musician';
-    const { records, calls } = createRecords({getViewType:()=>view,getTargetId:(item, type)=>type === 'project' ? item.editorId : item.musicianId});
-    records.saveTrackRecord({musicianId:'M',editorId:'E'});
-    view='project';
-    test.mock.timers.tick(1500);
-    assert.deepEqual(calls.efficiency,[['M','musician']]);
-  } finally { test.mock.timers.reset(); }
 });
 
 test('EDIT section adjustment never moves REC block for the same template', () => {
@@ -134,7 +94,6 @@ test('actual save captures execution owner and date once and preserves it after 
     item.editorId='E2';
     records.saveTrackRecord(item);
     assert.equal(item.records.project.assigneeId,'E1');
-    records.cancelPendingTrackSave();
   } finally { test.mock.timers.reset(); }
 });
 
@@ -153,7 +112,6 @@ test('empty actual data or missing assignee never invents historical ownership',
 test('recording times immediately updates the linked schedule through layout', () => {
   const { records, calls } = createRecords();
   records.calcTrackDiff({ records: { musician: { recStart: '10:03', recEnd: '10:17' } } });
-  records.cancelPendingTrackSave();
   assert.equal(calls.resize, 1);
 });
 
@@ -167,7 +125,6 @@ for (const [view, stage, other] of [['musician', 'rec', 'edit'], ['project', 'ed
     records.calcTrackDiff(item);
     assert.equal(item.workflowStatus[stage], 'completed');
     records.clearTrackTime(item);
-    records.cancelPendingTrackSave();
     assert.equal(item.workflowStatus[stage], 'not-started');
     assert.equal(item.workflowStatus[other], 'completed');
   });
@@ -187,7 +144,6 @@ test('latest rework controls status even when an older attempt is edited', async
   setActiveWorkLog(settings, item, 'rec', latest.id);
   item.records.musician.recEnd = '11:20';
   records.calcTrackDiff(item);
-  records.cancelPendingTrackSave();
   assert.equal(item.workflowStatus.rec, 'completed');
   assert.equal(settings.workflow.workParts.find(part => part.stage === 'rec').status, 'completed');
 });

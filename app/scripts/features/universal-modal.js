@@ -38,25 +38,22 @@ export function registerUniversalModalFeature(context) {
     showConfirmModal.value = true;
   };
 
-  const closeConfirmModal = () => {
-    if (confirmModalConfig.onCancel) {
-      confirmModalConfig.onCancel();
-    }
-
+  const dismissConfirmation = () => {
     showConfirmModal.value = false;
-    setTimeout(() => {
-      confirmModalConfig.onConfirm = null;
-      confirmModalConfig.onCancel = null;
-    }, 300);
+    confirmModalConfig.onConfirm = null;
+    confirmModalConfig.onCancel = null;
+  };
+
+  const closeConfirmModal = () => {
+    const cancel = confirmModalConfig.onCancel;
+    dismissConfirmation();
+    cancel?.();
   };
 
   const handleConfirmAction = () => {
-    if (confirmModalConfig.onConfirm) {
-      confirmModalConfig.onConfirm();
-    }
-
-    confirmModalConfig.onCancel = null;
-    closeConfirmModal();
+    const confirm = confirmModalConfig.onConfirm;
+    dismissConfirmation();
+    confirm?.();
   };
 
   const openInputModal = (title, initialValue, placeholder, callback, hint = '') => {

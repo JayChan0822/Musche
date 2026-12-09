@@ -67,7 +67,12 @@ test('createSupabaseService lazy-loads the Supabase client only when cloud APIs 
 
 test('workflow writes require a verified server schema guard', async () => {
  let writes = 0;
- const client = { rpc: async()=>({error:{message:'missing function'}}), from:()=>({upsert:async()=>{writes++;return {error:null};}}) };
+ const update = {
+   eq() { return this; },
+   select() { return this; },
+   async maybeSingle() { writes++; return { data: { version: 2 }, error: null }; },
+ };
+ const client = { rpc: async()=>({error:{message:'missing function'}}), from:()=>({ update: () => update }) };
  const service = createSupabaseService({url:'https://example.supabase.co',key:'key',createClientLoader:async()=>()=>client});
  const result = await service.saveUserData('u',{schemaVersion:10},2);
  assert.equal(writes,0); assert.match(result.error.message,/迁移|guard/i);
@@ -83,4 +88,87 @@ test('workflow writes require a verified server schema guard', async () => {
  client.rpc=async()=>({data:11,error:null});
  assert.equal((await service.saveUserData('u',{schemaVersion:11},3)).error,null);
  assert.equal(writes,2);
+});
+
+test('first save inserts once and updates require the expected existing revision', async () => {
+  const calls = [];
+  const records = {
+    async insert(row) {
+      calls.push(['insert', row]);
+      return { error: { code: '23505' } };
+    },
+    update(fields) { calls.push(['update', fields]); return this; },
+    eq(...filter) { calls.push(filter); return this; },
+    select(fields) { calls.push(['select', fields]); return this; },
+    async maybeSingle() { return { data: null, error: null }; },
+  };
+  const client = { from: () => records, rpc: async () => ({ data: 11 }) };
+  const service = createSupabaseService({ url: 'https://example.supabase.co', key: 'key', createClientLoader: async () => () => client });
+  const content = { schemaVersion: 11 };
+  assert.equal((await service.saveUserData('A', content, 1)).error.code, 'PT409');
+  assert.equal((await service.saveUserData('A', content, 7)).error.code, 'PT409');
+  assert.deepEqual(calls, [
+    ['insert', { user_id: 'A', content, version: 1 }],
+    ['update', { content, version: 7 }],
+    ['user_id', 'A'],
+    ['version', 6],
+    ['select', 'version'],
+  ]);
+  client.rpc = async () => ({ error: { code: 'PGRST002', message: 'upstream unavailable' } });
+  assert.equal((await service.saveUserData('A', content, 7)).error.code, 'PGRST002');
+});
+
+test('reset uses the signed-in account RPC with the expected revision and no delete fallback', async () => {
+  const calls = [];
+  const client = {
+    from: () => assert.fail('reset must never delete the table row'),
+    rpc: async (...args) => { calls.push(args); return { data: 8, error: null }; },
+  };
+  const service = createSupabaseService({ url: 'https://example.supabase.co', key: 'key', createClientLoader: async () => () => client });
+  assert.equal((await service.resetUserData(7)).data, 8);
+  assert.deepEqual(calls, [['musche_reset_workspace', { expected_version: 7 }]]);
+  client.rpc = async () => ({ error: { code: 'PGRST202' } });
+  assert.equal((await service.resetUserData(7)).error.code, 'MUSCHE_RESET_MIGRATION_REQUIRED');
+});
+
+test('revision broadcasts use a private account channel and stop on disposal', async () => {
+  let onMessage;
+  let onStatus;
+  let signalSubscribed;
+  const subscribed = new Promise(resolve => { signalSubscribed = resolve; });
+  const channel = {
+    on(type, filter, callback) {
+      assert.equal(type, 'broadcast');
+      assert.deepEqual(filter, { event: 'revision' });
+      onMessage = callback;
+      return this;
+    },
+    subscribe(callback) { onStatus = callback; signalSubscribed(); },
+  };
+  let ready = false;
+  let removes = 0;
+  const client = {
+    realtime: { setAuth: async () => { ready = true; } },
+    channel(topic, options) {
+      assert.equal(ready, true);
+      assert.equal(topic, 'musche:user-data:USER_1');
+      assert.deepEqual(options, { config: { private: true } });
+      return channel;
+    },
+    async removeChannel(target) { assert.equal(target, channel); removes++; },
+  };
+  const service = createSupabaseService({ url: 'https://example.supabase.co', key: 'key', createClientLoader: async () => () => client });
+  const revisions = [];
+  let connects = 0;
+  const stop = service.subscribeToUserData('USER_1', version => revisions.push(version), () => { connects++; });
+  await subscribed;
+  onStatus('TIMED_OUT');
+  onStatus('SUBSCRIBED');
+  onMessage({ payload: { version: 2 } });
+  stop();
+  onStatus('SUBSCRIBED');
+  onMessage({ payload: { version: 3 } });
+  assert.deepEqual(revisions, [2]);
+  assert.equal(connects, 1);
+  assert.equal(removes, 1);
 });

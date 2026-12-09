@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { registerScheduleDragDropFeature } from '../app/scripts/features/schedule-drag-drop.js';
+import { registerScheduleDeletionFeature } from '../app/scripts/features/schedule-deletion.js';
 
-function createDropHarness({ overlap = false } = {}) {
+function createDropHarness({ overlap = false, completed = true } = {}) {
   const task = {
     scheduleId: 'SCHED_DONE',
     templateId: 'POOL_DONE',
@@ -14,6 +15,7 @@ function createDropHarness({ overlap = false } = {}) {
   };
   const refs = {
     scheduledTasks: { value: [task] },
+    itemPool: { value: [{ id: task.templateId, workflowStatus: { edit: completed ? 'completed' : 'not-started' } }] },
     pxPerMin: { value: 2 },
     sidebarTab: { value: 'project' },
     currentSessionId: { value: 'S_DEFAULT' },
@@ -21,7 +23,6 @@ function createDropHarness({ overlap = false } = {}) {
   };
   const alerts = [];
   const history = [];
-  const clearedPoolRecords = [];
   const removedDragOver = [];
   const documentStub = {
     querySelectorAll: (selector) => {
@@ -35,11 +36,13 @@ function createDropHarness({ overlap = false } = {}) {
   };
   const container = { getBoundingClientRect: () => ({ top: 100 }) };
   const column = { querySelector: (selector) => selector === '[data-week-grid]' ? container : null };
+  const state = { settings: { startHour: 9, endHour: 18 } };
+  const pushHistory = () => history.push('push');
+  const openAlertModal = (...args) => alerts.push(args);
+  const { removeBooking } = registerScheduleDeletionFeature({ refs, state, actions: { pushHistory, openAlertModal } });
   const feature = registerScheduleDragDropFeature({
     refs,
-    state: {
-      settings: { startHour: 9, endHour: 18 },
-    },
+    state,
     utils: {
       formatSecs: (seconds) => `${seconds}s`,
     },
@@ -48,10 +51,9 @@ function createDropHarness({ overlap = false } = {}) {
       getDocumentBody: () => ({ appendChild() {}, removeChild() {} }),
       setTimeout: (callback) => callback(),
       checkOverlap: () => overlap,
-      openAlertModal: (...args) => alerts.push(args),
-      pushHistory: () => history.push('push'),
-      isResourceCompleted: () => true,
-      clearPoolRecord: (id) => clearedPoolRecords.push(id),
+      openAlertModal,
+      pushHistory,
+      removeBooking,
     },
   });
 
@@ -61,7 +63,6 @@ function createDropHarness({ overlap = false } = {}) {
     refs,
     alerts,
     history,
-    clearedPoolRecords,
     removedDragOver,
     poolDropEvent: { currentTarget: { classList: { remove: () => {} } } },
     weekDropEvent: {
@@ -83,7 +84,6 @@ test('a rejected completed-resource drop to pool clears stale drag state', async
 
   assert.deepEqual(harness.alerts, [['操作被拒绝', '该任务所属对象已处于【完成】状态，禁止移回任务池。']]);
   assert.deepEqual(harness.refs.scheduledTasks.value, [harness.task], 'rejected pool drops must not remove the schedule');
-  assert.deepEqual(harness.clearedPoolRecords, [], 'rejected pool drops must not clear pool records');
   assert.deepEqual(harness.history, [], 'rejected pool drops must not push history');
 
   harness.feature.dropToSchedule(harness.weekDropEvent, '2026-06-03');
@@ -106,6 +106,30 @@ function startBlockDrag(harness, { offset = 13, metaKey = false } = {}) {
     target: { ...block, getBoundingClientRect: () => ({ top: 230, left: 0 }) },
     dataTransfer: { setDragImage() {} },
   }, harness.task, 'schedule');
+}
+
+for (const view of ['week', 'month', 'pool']) {
+  test(`moving a block via ${view} keeps an identical ID in another session intact`, async () => {
+    const h = createDropHarness({ completed: false });
+    h.task.sessionId = 'ACTIVE';
+    h.refs.currentSessionId.value = 'ACTIVE';
+    const other = { ...h.task, sessionId: 'OTHER', startTime: '12:00' };
+    h.refs.scheduledTasks.value.unshift(other);
+    startBlockDrag(h);
+
+    if (view === 'week') h.feature.dropToSchedule(h.weekDropEvent, '2026-06-03');
+    if (view === 'month') h.feature.dropToMonth({}, '2026-06-03');
+    if (view === 'pool') await h.feature.dropToPool(h.poolDropEvent);
+
+    assert.equal(h.refs.scheduledTasks.value[0], other);
+    assert.equal(other.date, '2026-06-02');
+    if (view !== 'pool') {
+      assert.equal(h.refs.scheduledTasks.value[1].date, '2026-06-03');
+      assert.equal(h.refs.scheduledTasks.value[1].sessionId, 'ACTIVE');
+    } else {
+      assert.equal(h.refs.scheduledTasks.value.length, 1);
+    }
+  });
 }
 
 for (const [metaKey, minute, expected] of [

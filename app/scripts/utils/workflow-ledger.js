@@ -16,22 +16,56 @@ function ledgerFor(settings) {
   if (ledger.version !== 11 || collections.some(name => !Array.isArray(ledger[name]))) throw new Error('Invalid workflow ledger');
   return ledger;
 }
-const upsert = (rows, row) => {
-  const current = rows.find(entry => entry.id === row.id);
-  if (current) Object.assign(current, row); else rows.push(row);
+function indexById(rows) {
+  const index = new Map();
+  for (const row of rows) if (!index.has(row.id)) index.set(row.id, row);
+  return index;
+}
+
+const upsert = (rows, row, index) => {
+  const current = index ? index.get(row.id) : rows.find(entry => entry.id === row.id);
+  if (current) Object.assign(current, row);
+  else { rows.push(row); index?.set(row.id, row); }
   return current || row;
 };
-function baseTaskId(item, pool) {
-  const seen = new Set(); const pending = [item.id];
-  while (pending.length) {
-    const id = pending.pop(); if (seen.has(id)) continue; seen.add(id);
-    for (const candidate of pool.filter(entry => session(entry) === session(item))) {
-      const parents = getItemSplitParentIds(candidate);
-      if (candidate.id === id || parents.includes(id)) pending.push(candidate.id, ...parents);
+function splitFamilyTaskIds(pool) {
+  const bySession = new Map();
+  for (const item of pool) {
+    const sessionId = session(item);
+    if (!bySession.has(sessionId)) bySession.set(sessionId, new Map());
+    const group = bySession.get(sessionId);
+    if (!group.has(item.id)) group.set(item.id, { links: new Set(), hasParent: false });
+    const node = group.get(item.id);
+    for (const parentId of getItemSplitParentIds(item)) {
+      if (!group.has(parentId)) group.set(parentId, { links: new Set(), hasParent: false });
+      node.links.add(parentId);
+      node.hasParent = true;
+      group.get(parentId).links.add(item.id);
     }
   }
-  const roots = [...seen].filter(id => !pool.some(entry => session(entry) === session(item) && entry.id === id && getItemSplitParentIds(entry).length));
-  return `task:${key(session(item))}:${key((roots.length ? roots : [...seen]).sort()[0])}`;
+  const result = new Map();
+  for (const [sessionId, group] of bySession) {
+    const visited = new Set();
+    for (const start of group.keys()) {
+      if (visited.has(start)) continue;
+      const members = [];
+      const roots = [];
+      const pending = [start];
+      while (pending.length) {
+        const id = pending.pop();
+        if (visited.has(id)) continue;
+        visited.add(id);
+        members.push(id);
+        const node = group.get(id);
+        if (!node.hasParent) roots.push(id);
+        for (const linked of node.links) if (!visited.has(linked)) pending.push(linked);
+      }
+      const root = (roots.length ? roots : members.slice()).sort()[0];
+      const taskId = `task:${key(sessionId)}:${key(root)}`;
+      for (const id of members) result.set(itemKey({ id, sessionId }), taskId);
+    }
+  }
+  return result;
 }
 
 /** Sync structural compatibility adapters. Records and allocations are imported only once. */
@@ -43,17 +77,24 @@ export function ensureWorkflowLedger(settings, pool = [], tasks = [], { bootstra
     const ids = new Set(pool.flatMap(item => [getWorkPartId(item, 'rec'), getWorkPartId(item, 'edit')]));
     ledger.workParts.forEach(part => { part.archived = !ids.has(part.id); });
   }
+  const baseTasks = indexById(ledger.baseTasks);
+  const stageWorks = indexById(ledger.stageWorks);
+  const parts = indexById(ledger.workParts);
+  let familyIds;
   for (const item of pool) {
-    const existingPart = ledger.workParts.find(part => part.id === getWorkPartId(item, 'rec'));
-    const taskId = existingPart?.taskId || baseTaskId(item, pool);
-    upsert(ledger.baseTasks, { id: taskId, projectId: item.projectId || '', instrumentId: item.instrumentId || '', sessionId: session(item) });
+    const existingPart = parts.get(getWorkPartId(item, 'rec'));
+    const parentPart = getItemSplitParentIds(item)
+      .map(id => parts.get(getWorkPartId({ id, sessionId: session(item) }, 'rec')))
+      .find(Boolean);
+    const taskId = parentPart?.taskId || existingPart?.taskId || (familyIds ??= splitFamilyTaskIds(pool)).get(itemKey(item));
+    upsert(ledger.baseTasks, { id: taskId, projectId: item.projectId || '', instrumentId: item.instrumentId || '', sessionId: session(item) }, baseTasks);
     for (const stage of ['rec', 'edit']) {
       const split = peekItemSplitState(item, viewFromStage(stage));
       const stageWorkId = `work:${stage}:${taskId}`;
-      upsert(ledger.stageWorks, { id: stageWorkId, taskId, stage, sessionId: session(item) });
+      upsert(ledger.stageWorks, { id: stageWorkId, taskId, stage, sessionId: session(item) }, stageWorks);
       const part = upsert(ledger.workParts, { id: getWorkPartId(item, stage), taskId, stageWorkId, itemId: item.id, poolItemId: item.id,
         sessionId: session(item), name: item.name || item.title || '', archived: false, stage, active: split.active, assigneeId: getAssigneeId(item, stage), musicDuration: split.musicDuration,
-        estDuration: split.estDuration, status: item.workflowStatus?.[stage] || 'not-started', splitTag: split.splitTag });
+        estDuration: split.estDuration, status: item.workflowStatus?.[stage] || 'not-started', splitTag: split.splitTag }, parts);
       if (!bootstrap) continue;
       const blocks = tasks.filter(block => session(block) === session(item) && getScheduleStage(block) === stage &&
         (block.templateId ? block.templateId === item.id : itemMatchesSchedule(item, block)))
@@ -65,9 +106,9 @@ export function ensureWorkflowLedger(settings, pool = [], tasks = [], { bootstra
         ledger.migrationIssues ||= [];
         if (!ledger.migrationIssues.some(issue => issue.type === 'ambiguous-schedule' && issue.partId === part.id))
           ledger.migrationIssues.push({ type: 'ambiguous-schedule', partId: part.id, scheduleIds: direct.map(entry => entry.scheduleId) });
-        linkWorkPart(settings, item, stage, null);
+        writeAllocation(ledger, item, stage, null);
       }
-      if (split.active && block && !getPartAllocation(settings, item, stage)) linkWorkPart(settings, item, stage, block.scheduleId);
+      if (split.active && block && !getPartAllocation(settings, item, stage)) writeAllocation(ledger, item, stage, block.scheduleId);
       const record = item.records?.[viewFromStage(stage)];
       if (hasRecord(record) && !ledger.workLogs.some(log => log.partId === part.id)) {
         appendWorkLog(settings, item, stage, {
@@ -89,10 +130,20 @@ export function getWorkLogs(settings, item, stage, { includeVoided = false } = {
 export function getPartAllocation(settings, item, stage) {
   return (settings.workflow?.allocations || []).find(row => row.partId === getWorkPartId(item, stage)) || null;
 }
-export function linkWorkPart(settings, item, stage, scheduleId) {
+function writeAllocation(ledger, item, stage, scheduleId) {
+  const partId = getWorkPartId(item, stage);
+  return upsert(ledger.allocations, { id: `allocation:${partId}`, partId, stage: stageFromView(stage), sessionId: session(item), scheduleId: scheduleId ?? null });
+}
+export function linkWorkPart(settings, item, stage, scheduleId, returnScheduleIds) {
   const ledger = ledgerFor(settings); const partId = getWorkPartId(item, stage);
   if (!ledger.workParts.some(part => part.id === partId)) ensureWorkflowLedger(settings, [item], [], { preserveMissing: true });
-  return upsert(ledger.allocations, { id: `allocation:${partId}`, partId, stage: stageFromView(stage), sessionId: session(item), scheduleId: scheduleId ?? null });
+  const previous = ledger.allocations.find(entry => entry.partId === partId)?.scheduleId;
+  const allocation = writeAllocation(ledger, item, stage, scheduleId);
+  if (allocation.scheduleId == null) delete allocation.returnScheduleIds;
+  else if (returnScheduleIds !== undefined || String(previous) !== String(allocation.scheduleId)) {
+    allocation.returnScheduleIds = returnScheduleIds ?? [];
+  }
+  return allocation;
 }
 export function appendWorkLog(settings, item, stage, record = {}, options = {}) {
   const ledger = ledgerFor(settings); const partId = getWorkPartId(item, stage);
@@ -123,17 +174,33 @@ export function setActiveWorkLog(settings, item, stage, id) {
   part.activeWorkLogId = id || null;
   return hydrateWorkRecord(settings, item, stage);
 }
-export function hydrateWorkRecord(settings, item, stage) {
-  const part = settings.workflow?.workParts.find(row => row.id === getWorkPartId(item, stage));
+export function hydrateWorkRecord(settings, item, stage, index) {
+  const partId = getWorkPartId(item, stage);
+  const part = index ? index.parts.get(partId) : settings.workflow?.workParts.find(row => row.id === partId);
   if (!part || !Object.hasOwn(part, 'activeWorkLogId')) return item.records?.[viewFromStage(stage)] || {};
-  const log = settings.workflow.workLogs.find(row => row.id === part.activeWorkLogId && !row.voided);
+  const active = index ? index.logs.get(part.activeWorkLogId) : settings.workflow.workLogs.find(row => row.id === part.activeWorkLogId && !row.voided);
+  const log = active?.voided ? null : active;
   if (!log && !item.records) return {};
   if (!item.records) item.records = {};
   item.records[viewFromStage(stage)] = log ? { ...copy(log), workLogId: log.id } : {};
   return item.records[viewFromStage(stage)];
 }
 
+export function hydrateWorkflowRecords(settings, pool) {
+  const index = { parts: indexById(settings.workflow.workParts), logs: indexById(settings.workflow.workLogs.filter(log => !log.voided)) };
+  for (const item of pool) {
+    hydrateWorkRecord(settings, item, 'rec', index);
+    hydrateWorkRecord(settings, item, 'edit', index);
+  }
+}
+
 export function getActiveWorkLog(settings, item, stage) {
   const part = settings.workflow?.workParts.find(row => row.id === getWorkPartId(item, stage));
   return settings.workflow?.workLogs.find(log => log.id === part?.activeWorkLogId && !log.voided) || null;
+}
+
+export function detachPreviousWorkAttempt(settings, item, stage, nextAssigneeId) {
+  if (!settings?.workflow) return;
+  const active = getActiveWorkLog(settings, item, stage);
+  if (active && active.assigneeId !== nextAssigneeId) setActiveWorkLog(settings, item, stage, null);
 }

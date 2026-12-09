@@ -2,10 +2,12 @@ import { getScheduleStage, viewFromStage } from '../utils/workflow.js';
 import { getCurrentScope, onScopeDispose } from 'vue';
 import { formatClock } from '../utils/time.js';
 import { createDragEdgePaging, dragEdgePressure, dragScrollDistance } from '../utils/calendar-drag-edges.js';
+import { isSameScheduledBlock, scheduleSessionId } from '../utils/schedule-context.js';
+import { bookingConflictMessage } from '../domain/booking-conflicts.js';
 
 // Week-grid movement starts before native HTML drag-and-drop takes over mouse input.
 export function registerPreciseScheduleMoveFeature({ refs, state, actions = {} }) {
-  const { scheduledTasks, pxPerMin, isMobile, weekContainer } = refs;
+  const { scheduledTasks, pxPerMin, isMobile, weekContainer, currentSessionId } = refs;
   const { settings } = state;
   const {
     getWindow = () => window,
@@ -150,13 +152,14 @@ export function registerPreciseScheduleMoveFeature({ refs, state, actions = {} }
       defer(() => g.win.removeEventListener('click', swallowClick, true), 0);
     }
     if (!candidate) return;
-    const index = scheduledTasks.value.findIndex((task) => task.scheduleId === g.scheduleId);
+    if (currentSessionId && (currentSessionId.value || 'S_DEFAULT') !== g.sessionId) return;
+    const index = scheduledTasks.value.findIndex(task => isSameScheduledBlock(task, g));
     if (index < 0) return;
     const task = scheduledTasks.value[index];
     if (task.date === candidate.date && task.startTime === candidate.startTime) return;
     const type = viewFromStage(getScheduleStage(task));
     if (checkOverlap(candidate.date, candidate.startTime, task.estDuration, task.scheduleId, type, task)) {
-      openAlertModal('时间冲突', '该时间段已有同类型的其他安排。');
+      openAlertModal('时间冲突', bookingConflictMessage);
       return;
     }
     scheduledTasks.value[index] = { ...task, ...candidate };
@@ -181,7 +184,7 @@ export function registerPreciseScheduleMoveFeature({ refs, state, actions = {} }
     const win = getWindow();
     const scroller = weekContainer?.value;
     gesture = {
-      scheduleId: task.scheduleId, source, rect, win, doc: getDocument(),
+      scheduleId: task.scheduleId, sessionId: scheduleSessionId(task), source, rect, win, doc: getDocument(),
       startX: event.clientX, startY: event.clientY, offsetY: event.clientY - rect.top,
       originalOpacity: source.style.opacity, originalDraggable: source.draggable,
       precise: !!event.metaKey, ghost: null, candidate: null,

@@ -1,6 +1,7 @@
 import { createTrackListLayout } from './track-list-layout.js';
 import { createTrackListRecords } from './track-list-records.js';
 import { createTrackListDragHandlers } from './track-list-drag.js';
+import { getTrackListSectionIndex } from '../utils/stable-schedule.js';
 
 export function registerTrackListFeature(context) {
   const { refs, state, utils, actions } = context;
@@ -25,10 +26,11 @@ export function registerTrackListFeature(context) {
     restoreSplitTime,
     moveDivider,
     pruneEmptySchedules,
+    checkOverlap,
     calculateSingleRatio = () => '-',
   } = actions;
 
-  const getViewType = () => trackListData.value.viewType || 'musician';
+  const getViewType = () => trackListData.value?.viewType || 'musician';
 
   const getTargetId = (item, viewType) => {
     if (viewType === 'project') return item.editorId;
@@ -46,6 +48,7 @@ export function registerTrackListFeature(context) {
     openAlertModal,
     pushHistory,
     getViewType,
+    checkOverlap,
   });
 
   const records = createTrackListRecords({
@@ -77,6 +80,7 @@ export function registerTrackListFeature(context) {
     moveDivider,
     pushHistory,
     syncTrackItemScheduleSection: records.syncTrackItemScheduleSection,
+    sectionFor: item => getTrackListSectionIndex(settings, item, getViewType(), trackListData.value.schedules),
   });
 
   return {

@@ -1,6 +1,15 @@
 import { getScheduleStage, getAssigneeId } from '../utils/workflow.js';
-import { migrateWorkflowContent, preserveWorkflowBackup, rememberWorkflowContent, serializeWorkflowContent } from '../utils/workflow-migration.js';
+import { scheduleSessionId } from '../utils/schedule-context.js';
+import { preserveWorkflowBackup, serializeWorkflowContent } from '../utils/workflow-migration.js';
+import { readWorkspaceSnapshot } from '../utils/workspace-snapshot.js';
+import { generateUniqueId } from '../utils/id.js';
+import { replaceWorkspaceContent } from '../utils/workspace-state.js';
 import { ref } from 'vue';
+
+const escapeCalendarText = value => String(value ?? '').replace(/\\/g, '\\\\')
+  .replace(/\r\n|\r|\n/g, '\\n').replace(/[;,]/g, '\\$&');
+const calendarDate = date => [date.getFullYear(), date.getMonth() + 1, date.getDate()]
+  .map(value => String(value).padStart(2, '0')).join('');
 
 function defaultDownloadTextFile(content, fileName, mimeType) {
   const blob = new Blob([content], { type: mimeType });
@@ -38,21 +47,33 @@ export function registerDataPortabilityFeature(context) {
   } = actions;
 
   const showImportModal = ioState.showImportModal || ref(false);
+  let latestRestore = 0;
+  const currentBackup = () => serializeWorkflowContent(settings, itemPool.value, scheduledTasks.value, {
+    lastSessionId: currentSessionId?.value,
+  });
 
   const exportToICS = () => {
-    if (scheduledTasks.value.length === 0) {
-      openAlertModal('日程表是空的');
+    const sessionId = currentSessionId?.value || 'S_DEFAULT';
+    const isSelectedSession = task => scheduleSessionId(task) === sessionId;
+    if (!scheduledTasks.value.some(isSelectedSession)) {
+      openAlertModal('当前日程是空的');
       return;
     }
 
     openInputModal('导出日历 (ICS)', 'recording_schedule.ics', '请输入文件名', (inputName) => {
       if (!inputName) return;
+      const tasks = scheduledTasks.value.filter(isSelectedSession);
+      if (tasks.length === 0) {
+        openAlertModal('当前日程是空的');
+        return;
+      }
 
       let fileName = inputName;
       if (!fileName.toLowerCase().endsWith('.ics')) fileName += '.ics';
 
-      let ics = 'BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//AudioScheduler//CN\n';
-      scheduledTasks.value.forEach((task) => {
+      const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//AudioScheduler//CN'];
+      const stamp = getDate().toISOString().replace(/[-:]|\.\d{3}/g, '');
+      tasks.forEach((task) => {
         const dStr = task.date.replace(/-/g, '');
         const [sh, sm] = task.startTime.split(':').map(Number);
         const startStr = `${String(sh).padStart(2, '0')}${String(sm).padStart(2, '0')}00`;
@@ -61,18 +82,27 @@ export function registerDataPortabilityFeature(context) {
         const [year, month, day] = task.date.split('-').map(Number);
         const startD = new Date(year, (month || 1) - 1, day || 1, sh || 0, sm || 0);
         const endD = new Date(startD.getTime() + durSec * 1000);
-        const endStr = `${endD.getFullYear()}${String(endD.getMonth() + 1).padStart(2, '0')}${String(endD.getDate()).padStart(2, '0')}T${String(endD.getHours()).padStart(2, '0')}${String(endD.getMinutes()).padStart(2, '0')}00`;
+        const endStr = `${calendarDate(endD)}T${String(endD.getHours()).padStart(2, '0')}${String(endD.getMinutes()).padStart(2, '0')}00`;
+
+        const uid = `${encodeURIComponent(sessionId)}/${encodeURIComponent(task.scheduleId)}@musche`;
+        lines.push('BEGIN:VEVENT', `UID:${uid}`, `DTSTAMP:${stamp}`);
+        if (task.isCalendarEvent && task.allDay) {
+          lines.push(`DTSTART;VALUE=DATE:${dStr}`, `DTEND;VALUE=DATE:${calendarDate(new Date(year, month - 1, day + 1))}`);
+        } else {
+          lines.push(`DTSTART:${dStr}T${startStr}`, `DTEND:${endStr}`);
+        }
 
         const stage = getScheduleStage(task);
         const musicianName = getNameById(getAssigneeId(task, stage), 'musician');
         const instrumentName = getNameById(task.instrumentId, 'instrument');
         const projectName = getNameById(task.projectId, 'project');
 
-        ics += `BEGIN:VEVENT\nUID:${task.scheduleId}\nDTSTAMP:${dStr}T${startStr}\nDTSTART:${dStr}T${startStr}\nDTEND:${endStr}\nSUMMARY:${musicianName} - ${instrumentName} (${projectName})\nDESCRIPTION:${stage === 'edit' ? '剪辑' : '录制'}时长:${task.estDuration}\nEND:VEVENT\n`;
+        const summary = task.isCalendarEvent ? task.calendarTitle || '未命名日程' : `${musicianName} - ${instrumentName} (${projectName})`;
+        const description = task.isCalendarEvent ? task.notes || '' : `${stage === 'edit' ? '剪辑' : '录制'}时长:${task.estDuration}`;
+        lines.push(`SUMMARY:${escapeCalendarText(summary)}`, `DESCRIPTION:${escapeCalendarText(description)}`, 'END:VEVENT');
       });
-      ics += 'END:VCALENDAR';
-
-      downloadTextFile(ics, fileName, 'text/calendar');
+      lines.push('END:VCALENDAR', '');
+      downloadTextFile(lines.join('\r\n'), fileName, 'text/calendar');
     });
   };
 
@@ -87,7 +117,7 @@ export function registerDataPortabilityFeature(context) {
       let fileName = inputName;
       if (!fileName.toLowerCase().endsWith('.json')) fileName += '.json';
 
-      const data = serializeWorkflowContent(settings, itemPool.value, scheduledTasks.value);
+      const data = currentBackup();
       downloadTextFile(JSON.stringify(data, null, 2), fileName, 'application/json');
     }, '文件将保存到您的下载文件夹');
   };
@@ -104,28 +134,25 @@ export function registerDataPortabilityFeature(context) {
     }
   };
 
-  const restoreImportedSession = (importedSettings) => {
-    if (!currentSessionId || !Array.isArray(settings.sessions) || settings.sessions.length === 0) return;
-
-    const lastSessionId = importedSettings?.lastSessionId;
-    const restoredSession = settings.sessions.find((session) => session.id === lastSessionId);
-    currentSessionId.value = restoredSession ? restoredSession.id : settings.sessions[0].id;
-  };
-
   const handleJSONFile = (e) => {
     const file = e.target.files[0];
     if (!file) return;
 
+    const request = ++latestRestore;
+    const poolAtSelection = itemPool.value;
+    const tasksAtSelection = scheduledTasks.value;
     readFileAsText(file, 'UTF-8', (ev) => {
+      if (request !== latestRestore) return;
+      if (poolAtSelection !== itemPool.value || tasksAtSelection !== scheduledTasks.value) {
+        openAlertModal('日程已变化', '请重新选择要恢复的备份文件。');
+        return;
+      }
       try {
         const original = JSON.parse(ev.target.result);
-        if (!original || (!original.pool && !original.tasks && !original.settings)) {
-          throw new Error('无效的备份文件');
-        }
-        const data = migrateWorkflowContent(original);
+        const data = readWorkspaceSnapshot(original);
 
-        const backupId = `import:${file.name || 'backup'}:${Date.now()}`;
-        const previous = serializeWorkflowContent(settings, itemPool.value, scheduledTasks.value);
+        const backupId = `import:${file.name || 'backup'}:${generateUniqueId('restore-')}`;
+        const previous = currentBackup();
         try {
           preserveWorkflowBackup(backupStorage, original, backupId);
           preserveWorkflowBackup(backupStorage, previous, `${backupId}:previous`);
@@ -137,11 +164,9 @@ export function registerDataPortabilityFeature(context) {
         }
         cancelPendingTrackSave();
         pushHistory();
-        rememberWorkflowContent(settings, data);
-        itemPool.value = data.pool || [];
-        scheduledTasks.value = data.tasks || [];
-        if (data.settings) Object.assign(settings, data.settings);
-        restoreImportedSession(data.settings);
+        replaceWorkspaceContent({ settings, itemPool, scheduledTasks, currentSessionId }, data, {
+          defaults: true, preferredSession: data.settings.lastSessionId ?? null,
+        });
         pushHistory();
 
         showImportModal.value = false;

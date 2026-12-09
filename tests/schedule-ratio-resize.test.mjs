@@ -135,11 +135,25 @@ test('scheduled musician without recorded average has a neutral status, not insu
   assert.equal(stat().isFullyScheduled, false, 'unknown capacity must not prevent adding more schedule time');
   h.refs.globalSearchQuery.value = '缺时';
   assert.equal(h.feature.musicianStats.value.length, 0);
+  assert.equal(h.feature.getScheduleStatus(h.refs.scheduledTasks.value[0]), 'scheduled');
   h.refs.globalSearchQuery.value = '已排';
   assert.equal(h.feature.musicianStats.value.length, 1);
   h.refs.globalSearchQuery.value = '';
   h.refs.scheduledTasks.value = [];
   assert.equal(stat().statusKey, 'unscheduled');
+});
+
+test('schedule status follows the same owner, workflow stage and session as the task card', () => {
+  const h = createStats();
+  const block = h.refs.scheduledTasks.value[0];
+  h.refs.itemPool.value[0].editorId = 'M1';
+  h.refs.itemPool.value[0].workflowStatus = { rec: 'completed', edit: 'in-progress' };
+  assert.equal(h.feature.getScheduleStatus(block), 'completed');
+  assert.equal(h.feature.getScheduleStatus({ ...block, stage: 'edit', editorId: 'M1' }), 'in-progress');
+  assert.equal(h.feature.getScheduleStatus({ ...block, sessionId: 'OTHER' }), undefined);
+  assert.equal(h.feature.getScheduleStatus({ ...block, isCalendarEvent: true }), undefined);
+  h.refs.itemPool.value[0].workflowStatus.rec = 'in-progress';
+  assert.equal(h.feature.getScheduleStatus(block), 'in-progress');
 });
 
 test('insufficient time remains available once a musician has a measured average', () => {
@@ -154,24 +168,26 @@ test('normal resizing snaps to 15 minutes; Command snaps to 1 minute in either d
   const task = h.refs.scheduledTasks.value[0];
   const resize = createResize(task);
   resize.feature.handleResizeMove({ clientY: 126, metaKey: false });
+  assert.equal(resize.refs.resizing.value.draftDuration, '01:15:00');
+  assert.equal(h.ratio(), 20);
+  resize.feature.handleResizeMove({ clientY: 126, metaKey: true });
+  assert.equal(resize.refs.resizing.value.draftDuration, '01:13:00');
+  resize.feature.handleResizeMove({ clientY: 96, metaKey: true });
+  assert.equal(resize.refs.resizing.value.draftDuration, '00:58:00');
+  assert.equal(h.ratio(), 20);
+  resize.feature.handleResizeMove({ clientY: 126, metaKey: false });
+  resize.feature.handleResizeEnd();
   assert.equal(task.estDuration, '01:15:00');
   assert.equal(h.ratio(), 25);
-  resize.feature.handleResizeMove({ clientY: 126, metaKey: true });
-  assert.equal(task.estDuration, '01:13:00');
-  resize.feature.handleResizeMove({ clientY: 96, metaKey: true });
-  assert.equal(task.estDuration, '00:58:00');
-  assert.equal(h.ratio(), 19.3);
-  resize.feature.handleResizeMove({ clientY: 126, metaKey: false });
-  assert.equal(task.estDuration, '01:15:00');
 });
 
 test('resize uses stored duration, not minimum visual block height', () => {
   const task = { startTime: '10:00', estDuration: '00:05:00' };
   const resize = createResize(task, { height: 40 });
   resize.feature.handleResizeMove({ clientY: 102, metaKey: true });
-  assert.equal(task.estDuration, '00:06:00');
+  assert.equal(resize.refs.resizing.value.draftDuration, '00:06:00');
   resize.feature.handleResizeMove({ clientY: -100, metaKey: true });
-  assert.equal(task.estDuration, '00:05:00');
+  assert.equal(resize.refs.resizing.value.draftDuration, '00:05:00');
 });
 
 test('resize accounts for calendar scroll while keeping its original time scale', () => {
@@ -179,19 +195,19 @@ test('resize accounts for calendar scroll while keeping its original time scale'
   const resize = createResize(task, { container: { scrollTop: 100 } });
   resize.refs.weekContainer.value.scrollTop = 120;
   resize.feature.handleResizeMove({ clientY: 100, metaKey: true });
-  assert.equal(task.estDuration, '01:10:00');
+  assert.equal(resize.refs.resizing.value.draftDuration, '01:10:00');
   resize.refs.pxPerMin.value = 4;
   resize.feature.handleResizeMove({ clientY: 110, metaKey: true });
-  assert.equal(task.estDuration, '01:15:00');
+  assert.equal(resize.refs.resizing.value.draftDuration, '01:15:00');
   assert.equal(task.startTime, '10:00');
 });
 
-test('conflict rolls back duration and derived ratio without a history entry', () => {
+test('conflict discards the preview without changing duration, ratio, or history', () => {
   const h = createStats();
   let saves = 0;
   const resize = createResize(h.refs.scheduledTasks.value[0], { overlap: true, pushHistory: () => saves++ });
   resize.feature.handleResizeMove({ clientY: 130 });
-  assert.equal(h.ratio(), 25);
+  assert.equal(h.ratio(), 20);
   resize.feature.handleResizeEnd();
   assert.equal(h.ratio(), 20);
   assert.equal(saves, 0);
@@ -226,5 +242,6 @@ test('mobile edge resizing uses the same 15 minute grid', () => {
     target: { closest: () => ({ getBoundingClientRect: () => ({ height: 120 }) }) },
   }, task);
   feature.handleMobileResizeMove({ touches: [{ clientY: 126 }] });
-  assert.equal(task.estDuration, '01:15:00');
+  assert.equal(refs.mobileResizeState.draftDuration, '01:15:00');
+  assert.equal(task.estDuration, '01:00:00');
 });

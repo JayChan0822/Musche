@@ -1,10 +1,13 @@
 import { computed } from 'vue';
 
+const SIDEBAR_BREAKPOINT = 1100;
+const SIDEBAR_BREAKPOINT_BUFFER = 24;
+const RESIZE_IDLE_MS = 150;
+
 export function registerMobileUiFeature(context) {
   const { refs, services, actions } = context;
   const {
     isMobile,
-    isSidebarOpen,
     showMobileMenu,
     showProfileMenu,
     activeDropdown,
@@ -12,12 +15,16 @@ export function registerMobileUiFeature(context) {
     isDark,
   } = refs;
   const { storageService } = services;
-  const { handlePageUnload } = actions;
+  const { handlePageUnload, setSidebarCompact } = actions;
 
   let systemThemeMedia = null;
   let handleSystemThemeChange = null;
   let handleVisibilityRefresh = null;
   let handlePageShowRefresh = null;
+  let coarsePointerMedia = null;
+  let compactDesktop = null;
+  let resizeIdleTimer = null;
+  let isMobileUA = false;
 
   function applyTheme() {
     let shouldBeDark = false;
@@ -54,21 +61,30 @@ export function registerMobileUiFeature(context) {
 
   function refreshLayout() {
     const width = window.innerWidth;
-    const isMobileUA = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
-    const isCoarsePointer = window.matchMedia('(pointer: coarse)').matches;
+    isMobile.value = width < 800 && (isMobileUA || coarsePointerMedia?.matches === true);
 
-    isMobile.value = width < 800 && (isMobileUA || isCoarsePointer);
+    const breakpoint = compactDesktop === null
+      ? SIDEBAR_BREAKPOINT
+      : SIDEBAR_BREAKPOINT + (compactDesktop ? SIDEBAR_BREAKPOINT_BUFFER : -SIDEBAR_BREAKPOINT_BUFFER);
+    const nextCompact = isMobile.value ? null : width < breakpoint;
+    if (nextCompact === compactDesktop) return;
+    compactDesktop = nextCompact;
+    setSidebarCompact(compactDesktop === true);
+  }
 
-    const vh = window.innerHeight * 0.01;
-    document.documentElement.style.setProperty('--vh', `${vh}px`);
+  function endViewportResize() {
+    resizeIdleTimer = null;
+    document.documentElement.removeAttribute('data-window-resizing');
+  }
 
-    if (!isMobile.value && width < 1100) {
-      if (isSidebarOpen.value) isSidebarOpen.value = false;
-    } else if (!isMobile.value && width >= 1100) {
-      isSidebarOpen.value = true;
+  function handleViewportResize() {
+    refreshLayout();
+    if (resizeIdleTimer === null) {
+      document.documentElement.setAttribute('data-window-resizing', '');
+    } else {
+      window.clearTimeout(resizeIdleTimer);
     }
-
-    // 响应式布局由 viewport/CSS 管理，不隐藏 body 强制重排，避免恢复时闪屏。
+    resizeIdleTimer = window.setTimeout(endViewportResize, RESIZE_IDLE_MS);
   }
 
   function toggleMobileMenu() {
@@ -79,6 +95,9 @@ export function registerMobileUiFeature(context) {
   }
 
   function mountShellLifecycle() {
+    isMobileUA = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+    coarsePointerMedia = window.matchMedia('(pointer: coarse)');
+    coarsePointerMedia.addEventListener('change', handleViewportResize);
     refreshLayout();
     applyTheme();
 
@@ -103,16 +122,23 @@ export function registerMobileUiFeature(context) {
       }
     };
 
-    window.addEventListener('resize', refreshLayout);
+    window.addEventListener('resize', handleViewportResize);
     document.addEventListener('visibilitychange', handleVisibilityRefresh);
     window.addEventListener('pageshow', handlePageShowRefresh);
     if (handlePageUnload) {
       window.addEventListener('beforeunload', handlePageUnload);
+      window.addEventListener('pagehide', handlePageUnload);
     }
   }
 
   function unmountShellLifecycle() {
-    window.removeEventListener('resize', refreshLayout);
+    window.removeEventListener('resize', handleViewportResize);
+    coarsePointerMedia?.removeEventListener('change', handleViewportResize);
+    coarsePointerMedia = null;
+    if (resizeIdleTimer !== null) {
+      window.clearTimeout(resizeIdleTimer);
+      endViewportResize();
+    }
     if (handleVisibilityRefresh) {
       document.removeEventListener('visibilitychange', handleVisibilityRefresh);
     }
@@ -124,6 +150,7 @@ export function registerMobileUiFeature(context) {
     }
     if (handlePageUnload) {
       window.removeEventListener('beforeunload', handlePageUnload);
+      window.removeEventListener('pagehide', handlePageUnload);
     }
   }
 

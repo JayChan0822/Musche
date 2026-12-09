@@ -87,3 +87,61 @@ test('Credits include recording roles from a scheduled task without a player ros
   assert.match(generatedCreditText.value, /Recording Operator：Operator A \/ Operator B\n/);
   assert.match(generatedCreditText.value, /Recording Assistant：Assistant A \/ Assistant B\n/);
 });
+
+test('saving Recording Info updates the latest calendar block without restoring old times', () => {
+  const h = harness();
+  const original = { scheduleId: 'S', stage: 'rec', startTime: '10:00' };
+  h.refs.scheduledTasks.value = [original];
+  h.refs.trackListData.value = { taskRef: original, schedules: [original] };
+  h.feature.openRecInfoModal();
+  h.refs.scheduledTasks.value[0] = { ...original, startTime: '10:20', estDuration: '00:20:00' };
+  h.refs.recInfoForm.notes = 'New notes';
+  h.feature.saveRecInfo();
+  const current = h.refs.scheduledTasks.value[0];
+  assert.equal(current.startTime, '10:20');
+  assert.equal(current.estDuration, '00:20:00');
+  assert.equal(current.recordingInfo.notes, 'New notes');
+  assert.equal(h.refs.trackListData.value.taskRef, current);
+});
+
+test('Credits use stable allocations and omit other projects for the same musician', async () => {
+  const { ensureWorkflowLedger, linkWorkPart } = await import('../app/scripts/utils/workflow-ledger.js');
+  const settings = { projects: [{ id: 'A', name: 'Project A' }, { id: 'B', name: 'Project B' }] };
+  const pool = [{ id: 'A', projectId: 'A', musicianId: 'M' }, { id: 'B', projectId: 'B', musicianId: 'M' }];
+  const tasks = [{ scheduleId: 'S', stage: 'rec', musicianId: 'M', recordingInfo: { engineer: 'Engineer' } }];
+  ensureWorkflowLedger(settings, pool, tasks);
+  linkWorkPart(settings, pool[0], 'rec', 'S');
+  const generatedCreditText = ref('');
+  registerCreditsFeature({
+    refs: { itemPool: ref(pool), scheduledTasks: ref(tasks), currentSessionId: ref('S_DEFAULT'),
+      showCreditModal: ref(false), generatedCreditText },
+    state: { settings },
+    utils: { getNameById: (id, type) => type === 'project' ? 'Project ' + id : 'Player' },
+    actions: {},
+  }).openCreditModal();
+  const [projectA, projectB] = generatedCreditText.value.split('曲目名称 Title：Project B');
+  assert.match(projectA, /Recording Engineer：Engineer/);
+  assert.ok(projectB);
+  assert.doesNotMatch(projectB, /Recording Engineer：Engineer/);
+});
+
+test('renaming an engineer preserves their existing recording history', async () => {
+  const { ensureWorkflowLedger, linkWorkPart, appendWorkLog } = await import('../app/scripts/utils/workflow-ledger.js');
+  const { buildResourceInsights } = await import('../app/scripts/utils/resource-insights.js');
+  const h = harness();
+  h.settings.engineers.push({ id: 'ENG', name: 'Old Name' });
+  h.refs.itemPool.value = [{ id: 'T', musicDuration: '03:00' }];
+  h.refs.scheduledTasks.value = [{ scheduleId: 'S', stage: 'rec', date: '2026-12-05', startTime: '10:00',
+    recordingInfo: { engineer: 'Old Name' } }];
+  const { settings, refs } = h;
+  const itemPool = refs.itemPool.value;
+  const scheduledTasks = refs.scheduledTasks.value;
+  ensureWorkflowLedger(settings, itemPool, scheduledTasks);
+  linkWorkPart(settings, itemPool[0], 'rec', 'S');
+  appendWorkLog(settings, itemPool[0], 'rec', { actualDuration: '00:30:00', recordingInfo: { engineer: 'Old Name' } });
+  const getRows = () => buildResourceInsights({ type: 'engineer', id: 'ENG', settings, itemPool, scheduledTasks }).rows;
+  assert.equal(getRows().length, 1);
+  h.feature.handleRecRename('engineer', settings.engineers[0], { target: { value: 'New Name' } });
+  assert.equal(getRows().length, 1);
+  assert.equal(getRows()[0].actualSeconds, 1800);
+});

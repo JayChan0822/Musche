@@ -10,7 +10,7 @@ export const AppConfirmModal = {
     return props.ctx;
   },
   template: `
-<div v-if="showConfirmModal" class="modal-overlay z-[9999]"
+<div v-if="showConfirmModal" class="modal-overlay modal-overlay--confirm"
      @click.self="!confirmModalConfig.isAlert && closeConfirmModal()">
 
     <div class="modal-window w-[90vw] sm:w-[500px] max-h-[80vh] p-6 animate-[bubblePop_0.2s] flex flex-col gap-4 text-center">

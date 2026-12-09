@@ -26,9 +26,8 @@ export function registerScheduleInteractionsFeature(context) {
       changeDate: actions.changeDate,
       openAlertModal: actions.openAlertModal,
       pushHistory: actions.pushHistory,
-      isResourceCompleted: actions.isResourceCompleted,
-      clearPoolRecord: actions.clearPoolRecord,
-      clearAggregateRecords: actions.clearAggregateRecords,
+      removeBooking: actions.removeBooking,
+      refreshTrackList: actions.refreshTrackList,
     },
   });
 
